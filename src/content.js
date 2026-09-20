@@ -19,6 +19,29 @@
   var OFFER_KEYWORD_RE = /club\s*card|\bany\s*\d+\s*for\b|\b\d+\s*for\s*[£\d]|when you buy|buy\s*\d+\s*get|half price|\bsave\s*(?:£|\d+p)|meal deal|multibuy/i;
   var STATE_ATTR = 'data-tbv';
 
+  /*
+   * Never badge the basket or the checkout. The manifest already keeps the
+   * script off those URLs, but Tesco is a single-page app: navigating to the
+   * basket does not reload the page, so the script that started life on a
+   * listing page is still running. Hence the runtime check too.
+   *
+   * Matched on the path only - a search for "basket liners" must still work.
+   */
+  var EXCLUDED_PATH_RE = /\/(basket|trolley|checkout|order-confirmation|orders|payment)(\/|$)/i;
+
+  // Mini-basket drawers and "added to basket" panels sit on listing pages.
+  var BASKET_CONTAINER_SEL = [
+    '[class*="basket" i]', '[class*="trolley" i]',
+    '[id*="basket" i]', '[id*="trolley" i]',
+    '[data-testid*="basket" i]', '[data-testid*="trolley" i]',
+    '[data-auto*="basket" i]', '[data-auto*="trolley" i]',
+    '[aria-label*="basket" i]', '[aria-label*="trolley" i]'
+  ].join(',');
+
+  function onExcludedPage() {
+    try { return EXCLUDED_PATH_RE.test(location.pathname); } catch (e) { return false; }
+  }
+
   var DEFAULTS = {
     enabled: true,
     clubcard: true,
@@ -28,7 +51,17 @@
     debug: false
   };
 
+  // Cheap always-on counters so a slow page can be diagnosed in the console
+  // via TBV_STATS rather than guessed at.
+  var stats = { scans: 0, skipped: 0, tiles: 0, totalMs: 0, lastMs: 0, maxMs: 0, mutations: 0, sorts: 0 };
+  globalThis.TBV_STATS = stats;
+
   var settings = Object.assign({}, DEFAULTS);
+  var observer = null;
+  var writing = false;                 // true while we are mutating the DOM
+  var cardCache = new WeakMap();       // tile -> the element that draws the card
+  var badgeCache = new WeakMap();      // tile -> { html, node }
+  var tileSig = new WeakMap();         // tile -> { id, len, badge } after painting
   var lastProducts = [];
   var lastBasis = null;
   var gridOrder = new WeakMap();   // grid element -> original child order
@@ -56,67 +89,92 @@
 
   // ------------------------------------------------------- tile discovery --
 
-  function productIdsIn(el, cache) {
-    if (cache.has(el)) return cache.get(el);
-    var ids = new Set();
-    var links = el.querySelectorAll('a[href]');
-    for (var i = 0; i < links.length; i++) {
-      var m = (links[i].getAttribute('href') || '').match(PRODUCT_ID_RE);
-      if (m) ids.add(m[1]);
-    }
-    cache.set(el, ids);
-    return ids;
-  }
-
   /*
    * A tile is the largest ancestor of a product link that still refers to
    * exactly one product. That definition survives markup changes.
+   *
+   * The count of distinct products per ancestor is built by walking up from
+   * each link once - O(links x depth). Asking each ancestor directly, with
+   * querySelectorAll, re-scans the whole grid subtree near the top of every
+   * chain and dominates the scan on a busy page.
    */
   function findTiles() {
-    var cache = new WeakMap();
     var anchors = document.querySelectorAll('a[href*="/products/"], a[href*="/product/"]');
-    var seen = new Set();
-    var tiles = [];
+    var idsByEl = new Map();
+    var found = [];
 
     for (var i = 0; i < anchors.length; i++) {
       var a = anchors[i];
       var m = (a.getAttribute('href') || '').match(PRODUCT_ID_RE);
       if (!m) continue;
       if (a.closest('.tbv-panel')) continue;
+      found.push({ a: a, id: m[1] });
 
-      var el = a, tile = null;
-      for (var depth = 0; depth < 12; depth++) {
-        var parent = el.parentElement;
-        if (!parent || parent === document.body || parent === document.documentElement) break;
-        if (productIdsIn(parent, cache).size !== 1) break;
-        el = parent;
-        tile = el;
+      var el = a.parentElement, depth = 0;
+      while (el && el !== document.documentElement && depth < 20) {
+        var set = idsByEl.get(el);
+        if (!set) { set = new Set(); idsByEl.set(el, set); }
+        set.add(m[1]);
+        el = el.parentElement;
+        depth++;
       }
-      if (!tile) tile = a.parentElement || a;
+    }
+
+    var seen = new Set();
+    var tiles = [];
+    for (var j = 0; j < found.length; j++) {
+      var link = found[j].a;
+      var node = link, tile = null;
+      for (var d = 0; d < 12; d++) {
+        var parent = node.parentElement;
+        if (!parent || parent === document.body || parent === document.documentElement) break;
+        var ids = idsByEl.get(parent);
+        if (!ids || ids.size !== 1) break;
+        node = parent;
+        tile = node;
+      }
+      if (!tile) tile = link.parentElement || link;
       if (seen.has(tile)) continue;
       seen.add(tile);
-
-      var text = (tile.textContent || '').trim();
-      if (!text) continue;
-      tiles.push({ id: m[1], el: tile });
+      if (tile.closest && tile.closest(BASKET_CONTAINER_SEL)) continue;
+      tiles.push({ id: found[j].id, el: tile });
     }
     return tiles;
   }
 
   // ---------------------------------------------------------- extraction --
 
-  // Smallest elements that carry a bit of text - the price, the offer line...
+  /*
+   * Elements carrying a bit of text - the price, the offer line, the unit
+   * price. Built from a single pass over the tile's text nodes, pushing each
+   * one into its parent and the few ancestors above it, because an offer is
+   * often split across sibling spans ("£2.00" + "Clubcard Price").
+   *
+   * Reading textContent off every element instead is quadratic in the tile:
+   * each call re-walks that element's whole subtree.
+   */
   function textBlocks(tile) {
-    var out = [];
-    var all = tile.querySelectorAll('*');
-    for (var i = 0; i < all.length; i++) {
-      var el = all[i];
-      if (el.classList && el.classList.contains('tbv-badge')) continue;
-      if (el.closest('.tbv-badge')) continue;
-      var t = (el.textContent || '').replace(/\s+/g, ' ').trim();
-      if (!t || t.length > 260) continue;
-      out.push({ el: el, text: t });
+    var map = new Map();
+    var walker = document.createTreeWalker(tile, NodeFilter.SHOW_TEXT, null);
+    var node;
+    while ((node = walker.nextNode())) {
+      var raw = node.nodeValue;
+      if (!raw || !raw.trim()) continue;
+      var el = node.parentElement;
+      if (!el || el.closest('.tbv-badge')) continue;   // never read our own badge
+      for (var lvl = 0; el && lvl < 4; lvl++) {
+        var cur = map.get(el);
+        map.set(el, cur === undefined ? raw : cur + ' ' + raw);
+        if (el === tile) break;
+        el = el.parentElement;
+      }
     }
+
+    var out = [];
+    map.forEach(function (text, el) {
+      var t = text.replace(/\s+/g, ' ').trim();
+      if (t && t.length <= 260) out.push({ el: el, text: t });
+    });
     return out;
   }
 
@@ -202,6 +260,19 @@
    * one or two levels down. Putting the badge in the <li> leaves it stranded
    * above the card, so walk down the first-child chain to the styled box.
    */
+  function cardFor(tile) {
+    var cached = cardCache.get(tile);
+    if (cached && cached.isConnected && tile.contains(cached)) return cached;
+    var card = cardOf(tile);
+    cardCache.set(tile, card);
+    return card;
+  }
+
+  /*
+   * getComputedStyle and getBoundingClientRect both force the browser to
+   * flush pending style and layout work, so this is only ever called once per
+   * tile - the result is cached in cardCache.
+   */
   function cardOf(tile) {
     var tileWidth = tile.getBoundingClientRect().width;
     var el = tile;
@@ -223,6 +294,10 @@
   }
 
   function clearBadges() {
+    cardCache = new WeakMap();
+    badgeCache = new WeakMap();
+    tileSig = new WeakMap();
+
     document.querySelectorAll('.tbv-badge').forEach(function (n) { n.remove(); });
     document.querySelectorAll('[' + STATE_ATTR + ']').forEach(function (n) {
       n.removeAttribute(STATE_ATTR);
@@ -233,20 +308,21 @@
     });
   }
 
-  function badgeFor(product) {
-    var badge = document.createElement('div');
-    badge.className = 'tbv-badge';
-
+  // Returns the badge's class list and inner HTML, so paint() can tell whether
+  // anything actually changed before touching the DOM.
+  function badgeMarkup(product) {
     if (!product.unit) {
-      badge.classList.add('tbv-badge-unknown');
-      badge.innerHTML = '<span class="tbv-value">no unit data</span>';
-      return badge;
+      return {
+        cls: 'tbv-badge tbv-badge-unknown',
+        html: '<span class="tbv-value">no unit data</span>'
+      };
     }
 
+    var classes = ['tbv-badge'];
     var rank = product.rank;
     var cls = rank === 1 ? 'tbv-badge-best'
       : (rank && rank <= settings.highlightTop ? 'tbv-badge-good' : '');
-    if (cls) badge.classList.add(cls);
+    if (cls) classes.push(cls);
 
     var parts = [];
     parts.push('<span class="tbv-value">' + T.formatUnitPrice(product.unit) + '</span>');
@@ -271,34 +347,63 @@
     else if (product.unranked) notes.push('not compared here');
     if (notes.length) parts.push('<span class="tbv-note">' + notes.join(' · ') + '</span>');
 
-    badge.innerHTML = parts.join('');
-    return badge;
+    return { cls: classes.join(' '), html: parts.join('') };
   }
 
   function trimNum(n) {
     return (Math.round(n * 1000) / 1000).toString();
   }
 
+  function rankClass(p) {
+    if (!p.unit) return 'tbv-unknown';
+    if (p.rank === 1) return 'tbv-best';
+    if (p.rank && p.rank <= settings.highlightTop) return 'tbv-good';
+    return '';
+  }
+
+  /*
+   * Update the badges. A badge whose contents have not changed is left in
+   * place: tearing every badge out and building a new one made the browser
+   * restyle the whole grid on each pass, which was most of the cost.
+   */
   function paint(products) {
+    // Read first - resolving cards can force layout - then write.
+    products.forEach(function (p) {
+      if (p.tileEl && p.tileEl.isConnected) p.cardEl = cardFor(p.tileEl);
+    });
+
     products.forEach(function (p) {
       var tile = p.tileEl;
-      if (!tile || !tile.isConnected) return;
+      var card = p.cardEl;
+      if (!tile || !card || !tile.isConnected) return;
 
-      var existing = tile.querySelector('.tbv-badge');
-      if (existing) existing.remove();
+      var markup = badgeMarkup(p);
+      var cached = badgeCache.get(tile);
 
-      tile.classList.add('tbv-tile');
-      tile.setAttribute(STATE_ATTR, '1');
+      if (cached && cached.node.isConnected && cached.html === markup.html &&
+          cached.node.parentElement === card) {
+        // Nothing about this tile changed; leave its DOM alone entirely.
+      } else {
+        var node = (cached && cached.node.isConnected) ? cached.node : document.createElement('div');
+        node.className = markup.cls;
+        node.innerHTML = markup.html;
+        if (node.parentElement !== card || card.firstChild !== node) {
+          card.insertBefore(node, card.firstChild);
+        }
+        badgeCache.set(tile, { html: markup.html, node: node });
+      }
 
-      var card = cardOf(tile);
-      card.classList.add('tbv-card');
-      card.classList.remove('tbv-best', 'tbv-good', 'tbv-unknown');
+      if (!tile.hasAttribute(STATE_ATTR)) {
+        tile.classList.add('tbv-tile');
+        tile.setAttribute(STATE_ATTR, '1');
+      }
+      if (!card.classList.contains('tbv-card')) card.classList.add('tbv-card');
 
-      if (!p.unit) card.classList.add('tbv-unknown');
-      else if (p.rank === 1) card.classList.add('tbv-best');
-      else if (p.rank && p.rank <= settings.highlightTop) card.classList.add('tbv-good');
-
-      card.insertBefore(badgeFor(p), card.firstChild);
+      var want = rankClass(p);
+      ['tbv-best', 'tbv-good', 'tbv-unknown'].forEach(function (c) {
+        if (c !== want && card.classList.contains(c)) card.classList.remove(c);
+      });
+      if (want && !card.classList.contains(want)) card.classList.add(want);
     });
   }
 
@@ -316,6 +421,12 @@
     return bestN >= 2 ? best : null;
   }
 
+  /*
+   * Put the grid in the order the settings ask for - and, crucially, do
+   * nothing at all when it is already in that order. Re-appending every tile
+   * on every scan forced a full relayout of the grid each time, even with
+   * sorting switched off.
+   */
   function applySort(products) {
     var grid = gridOf(products);
     if (!grid) return;
@@ -324,18 +435,37 @@
       gridOrder.set(grid, Array.prototype.slice.call(grid.children));
     }
 
-    if (!settings.sort) {
-      var original = gridOrder.get(grid);
-      original.forEach(function (child) { if (child.parentElement === grid) grid.appendChild(child); });
-      return;
+    var inGrid = products.filter(function (p) { return p.tileEl && p.tileEl.parentElement === grid; });
+    var tiles = new Set(inGrid.map(function (p) { return p.tileEl; }));
+
+    var wanted;
+    if (settings.sort) {
+      var ranked = inGrid.filter(function (p) { return p.unit; })
+        .sort(function (a, b) { return a.unit.value - b.unit.value; });
+      var unranked = inGrid.filter(function (p) { return !p.unit; });
+      wanted = ranked.concat(unranked).map(function (p) { return p.tileEl; });
+    } else {
+      wanted = gridOrder.get(grid).filter(function (el) { return tiles.has(el); });
     }
 
-    var inGrid = products.filter(function (p) { return p.tileEl && p.tileEl.parentElement === grid; });
-    var ranked = inGrid.filter(function (p) { return p.unit; })
-      .sort(function (a, b) { return a.unit.value - b.unit.value; });
-    var unranked = inGrid.filter(function (p) { return !p.unit; });
+    // Keep anything that is not a product tile where it already is.
+    var children = Array.prototype.slice.call(grid.children);
+    var target = children.slice();
+    var next = 0;
+    for (var i = 0; i < target.length; i++) {
+      if (tiles.has(target[i]) && next < wanted.length) target[i] = wanted[next++];
+    }
 
-    ranked.concat(unranked).forEach(function (p) { grid.appendChild(p.tileEl); });
+    var same = true;
+    for (var j = 0; j < target.length; j++) {
+      if (target[j] !== children[j]) { same = false; break; }
+    }
+    if (same) return;
+
+    stats.sorts++;
+    var frag = document.createDocumentFragment();
+    for (var k = 0; k < target.length; k++) frag.appendChild(target[k]);
+    grid.appendChild(frag);
   }
 
   // ------------------------------------------------------------- panel ----
@@ -371,18 +501,18 @@
       this.textContent = panel.classList.contains('tbv-collapsed') ? '+' : '−';
     });
     panel.querySelector('.tbv-basis').addEventListener('change', function () {
-      settings.basis = this.value; saveSettings(); scan();
+      settings.basis = this.value; saveSettings(); scan(true);
     });
     panel.querySelector('.tbv-clubcard').addEventListener('change', function () {
-      settings.clubcard = this.checked; saveSettings(); scan();
+      settings.clubcard = this.checked; saveSettings(); scan(true);
     });
     panel.querySelector('.tbv-sort').addEventListener('change', function () {
-      settings.sort = this.checked; saveSettings(); scan();
+      settings.sort = this.checked; saveSettings(); scan(true);
     });
     panel.querySelector('.tbv-top').addEventListener('change', function () {
-      settings.highlightTop = Math.max(1, parseInt(this.value, 10) || 3); saveSettings(); scan();
+      settings.highlightTop = Math.max(1, parseInt(this.value, 10) || 3); saveSettings(); scan(true);
     });
-    panel.querySelector('.tbv-rescan').addEventListener('click', function () { scan(); });
+    panel.querySelector('.tbv-rescan').addEventListener('click', function () { scan(true); });
 
     return panel;
   }
@@ -413,10 +543,49 @@
 
   // --------------------------------------------------------------- scan ---
 
-  function scan() {
-    if (!settings.enabled) { clearBadges(); if (panel) panel.remove(); panel = null; return; }
+  /*
+   * Has anything we care about changed since the last pass? Tesco's app
+   * mutates constantly - lazy images, hover state, carousels - and almost
+   * none of it affects a price. Comparing the product ids and the amount of
+   * text in each tile (excluding our own badge) is far cheaper than
+   * re-extracting and repainting 30 tiles.
+   */
+  function unchangedSince(tiles) {
+    if (tiles.length !== lastProducts.length) return false;
+    for (var i = 0; i < tiles.length; i++) {
+      var rec = tileSig.get(tiles[i].el);
+      if (!rec || rec.id !== tiles[i].id) return false;
+      if (!rec.badge || !rec.badge.isConnected) return false;
+      if (rec.len !== tiles[i].el.textContent.length) return false;
+    }
+    return true;
+  }
+
+  function recordSignatures(tiles) {
+    for (var i = 0; i < tiles.length; i++) {
+      var cached = badgeCache.get(tiles[i].el);
+      tileSig.set(tiles[i].el, {
+        id: tiles[i].id,
+        len: tiles[i].el.textContent.length,
+        badge: cached ? cached.node : null
+      });
+    }
+  }
+
+  function scan(force) {
+    if (!settings.enabled || onExcludedPage()) {
+      clearBadges();
+      if (panel) { panel.remove(); panel = null; }
+      return;
+    }
+    var t0 = (performance && performance.now) ? performance.now() : Date.now();
 
     var tiles = findTiles();
+    if (!force && tiles.length && unchangedSince(tiles)) {
+      stats.skipped++;
+      return;
+    }
+
     if (!tiles.length) {
       clearBadges();
       if (panel) { panel.remove(); panel = null; }
@@ -459,12 +628,28 @@
       products.forEach(function (p) { p.unit = null; p.rank = null; p.pctWorse = null; });
     }
 
-    paint(products);
-    applySort(inGrid);
-    syncPanel(inGrid, basis);
+    writing = true;
+    try {
+      paint(products);
+      applySort(inGrid);
+      syncPanel(inGrid, basis);
+      recordSignatures(tiles);
+    } finally {
+      writing = false;
+      // Drop the records our own writes just queued, so the observer does not
+      // wake us up again for work we did ourselves.
+      if (observer) observer.takeRecords();
+    }
 
     lastProducts = products;
     lastBasis = basis;
+
+    var dt = ((performance && performance.now) ? performance.now() : Date.now()) - t0;
+    stats.scans++;
+    stats.tiles = products.length;
+    stats.lastMs = dt;
+    stats.totalMs += dt;
+    if (dt > stats.maxMs) stats.maxMs = dt;
 
     if (settings.debug) {
       /* eslint-disable no-console */
@@ -491,18 +676,31 @@
 
   // ------------------------------------------------------------ lifecycle -
 
+  function isOurNode(n) {
+    if (!n || n.nodeType !== 1) return false;
+    if (n.classList && (n.classList.contains('tbv-badge') || n.classList.contains('tbv-panel'))) return true;
+    return !!(n.closest && n.closest('.tbv-badge, .tbv-panel'));
+  }
+
+  function causedByUs(record) {
+    if (isOurNode(record.target)) return true;
+    var i;
+    for (i = 0; i < record.addedNodes.length; i++) {
+      if (!isOurNode(record.addedNodes[i])) return false;
+    }
+    for (i = 0; i < record.removedNodes.length; i++) {
+      if (!isOurNode(record.removedNodes[i])) return false;
+    }
+    return (record.addedNodes.length + record.removedNodes.length) > 0;
+  }
+
   function watch() {
-    var observer = new MutationObserver(function (records) {
+    observer = new MutationObserver(function (records) {
+      stats.mutations += records.length;
+      // Anything that happens while we are writing is ours by definition.
+      if (writing) return;
       for (var i = 0; i < records.length; i++) {
-        var r = records[i];
-        if (r.target && r.target.closest && r.target.closest('.tbv-panel')) continue;
-        // Ignore our own badge insertions.
-        var ours = true;
-        for (var j = 0; j < r.addedNodes.length; j++) {
-          var n = r.addedNodes[j];
-          if (!(n.classList && n.classList.contains('tbv-badge'))) { ours = false; break; }
-        }
-        if (r.addedNodes.length && ours) continue;
+        if (causedByUs(records[i])) continue;
         scheduleScan();
         return;
       }
@@ -522,7 +720,7 @@
       chrome.runtime.onMessage.addListener(function (msg) {
         if (msg && msg.type === 'tbv-settings') {
           Object.assign(settings, msg.settings || {});
-          scan();
+          scan(true);
         }
       });
       chrome.storage.onChanged.addListener(function (changes, area) {
@@ -531,7 +729,7 @@
         Object.keys(changes).forEach(function (k) {
           if (k in settings) { settings[k] = changes[k].newValue; changed = true; }
         });
-        if (changed) scan();
+        if (changed) scan(true);
       });
     } catch (e) {}
   }
@@ -548,7 +746,7 @@
   // Handy when tuning against a real page: TBV_DEBUG() in the console.
   globalThis.TBV_DEBUG = function () {
     settings.debug = true;
-    scan();
+    scan(true);
     return lastProducts;
   };
 })();

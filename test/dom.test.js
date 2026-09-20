@@ -153,10 +153,11 @@ const fs = require('node:fs');
 const SRC = ['parse.js', 'content.js']
   .map((f) => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'));
 
-async function runOn(bodyHtml) {
+async function runOn(bodyHtml, url) {
   const dom = new JSDOM(`<!doctype html><html><body>${bodyHtml}</body></html>`, {
     runScripts: 'outside-only',
-    pretendToBeVisual: true
+    pretendToBeVisual: true,
+    url: url || 'https://www.tesco.com/groceries/en-GB/search?query=demo'
   });
   SRC.forEach((code) => dom.window.eval(code));
   await wait(700);
@@ -274,4 +275,77 @@ test('a unit that is not what the page sells is shown but not ranked', async (t)
   assert.ok(!wipes.classList.contains('tbv-best'), '1.33p/tissue must not beat 46.88p/roll');
 
   assert.match(doc.querySelector('.tbv-tile.tbv-best').textContent, /16 Long Rolls/);
+});
+
+/* ---------------------------------------------------------------------------
+ * Where the extension must keep out of the way.
+ * ------------------------------------------------------------------------ */
+
+const GRID = `
+  <ul class="results">
+    <li><a href="/groceries/en-GB/products/401">Tesco Luxury Soft White Toilet Tissue 16 Long Rolls</a><span>£7.50</span></li>
+    <li><a href="/groceries/en-GB/products/402">Tesco Luxury Soft White Toilet Tissue 4 Rolls</a><span>£2.00</span></li>
+  </ul>`;
+
+test('the mini-basket on a listing page is left alone', async (t) => {
+  // Tesco renders the shopper's basket in a side panel on every listing page.
+  const dom = await runOn(`
+    <main>${GRID}</main>
+    <div aria-label="Basket items" data-testid="basket-items-container">
+      <ul>
+        <li><a href="/groceries/en-GB/products/501">Finish Quantum All In One 100 Dishwasher Tablets Lemon 1040g</a><span>£17.00</span></li>
+        <li><a href="/groceries/en-GB/products/502">Johnson's Baby Cotton Buds 200 Pack</a><span>£1.25</span></li>
+      </ul>
+    </div>`);
+  t.after(() => dom.window.close());
+  const doc = dom.window.document;
+
+  assert.strictEqual(doc.querySelectorAll('.tbv-badge').length, 2, 'only the two search results are badged');
+  const basket = doc.querySelector('[data-testid="basket-items-container"]');
+  assert.strictEqual(basket.querySelectorAll('.tbv-badge').length, 0, 'nothing inside the basket panel');
+  assert.match(doc.querySelector('.tbv-card.tbv-best').textContent, /16 Long Rolls/);
+});
+
+test('basket and checkout pages get nothing at all', async (t) => {
+  for (const url of [
+    'https://www.tesco.com/groceries/en-GB/basket',
+    'https://www.tesco.com/groceries/en-GB/checkout/delivery',
+    'https://www.tesco.com/groceries/en-GB/orders/12345'
+  ]) {
+    const dom = await runOn(`<main>${GRID}</main>`, url);
+    assert.strictEqual(dom.window.document.querySelectorAll('.tbv-badge').length, 0, `no badges on ${url}`);
+    assert.strictEqual(dom.window.document.querySelectorAll('.tbv-panel').length, 0, `no panel on ${url}`);
+    dom.window.close();
+  }
+});
+
+test('a search for basket liners still works', async (t) => {
+  // The path is what excludes a page, not the query string.
+  const dom = await runOn(`<main>${GRID}</main>`,
+    'https://www.tesco.com/groceries/en-GB/search?query=basket%20liners');
+  t.after(() => dom.window.close());
+  assert.strictEqual(dom.window.document.querySelectorAll('.tbv-badge').length, 2);
+});
+
+test('the page settles instead of rescanning itself forever', async (t) => {
+  const dom = await runOn(`<main>${GRID}</main>`);
+  t.after(() => dom.window.close());
+  const win = dom.window;
+
+  const afterFirst = win.TBV_STATS.scans;
+  assert.ok(afterFirst >= 1, 'it scanned once');
+
+  // Painting badges mutates the DOM, which the observer watches. If those
+  // mutations are not recognised as ours, the extension rescans forever.
+  await wait(900);
+  assert.strictEqual(win.TBV_STATS.scans, afterFirst,
+    `rescanned ${win.TBV_STATS.scans - afterFirst} times with nothing changing`);
+
+  // A real change still gets picked up.
+  const li = win.document.createElement('li');
+  li.innerHTML = '<a href="/groceries/en-GB/products/403">Tesco Luxury Soft White Toilet Tissue 9 Long Rolls</a><span>£4.00</span>';
+  win.document.querySelector('ul.results').appendChild(li);
+  await wait(900);
+  assert.ok(win.TBV_STATS.scans > afterFirst, 'a genuine DOM change still triggers a rescan');
+  assert.strictEqual(win.document.querySelectorAll('.tbv-badge').length, 3);
 });

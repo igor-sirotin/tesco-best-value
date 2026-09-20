@@ -7,8 +7,12 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "permissions": ["storage"],
-  "host_permissions": ["https://www.tesco.com/*"],
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://www.tesco.com/*"
+  ],
   "action": {
     "default_title": "Tesco Best Value",
     "default_popup": "src/popup.html",
@@ -19,11 +23,28 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://www.tesco.com/*"],
-      "js": ["src/parse.js", "src/content.js"],
-      "css": ["src/content.css"],
+      "matches": [
+        "https://www.tesco.com/*"
+      ],
+      "js": [
+        "src/parse.js",
+        "src/content.js"
+      ],
+      "css": [
+        "src/content.css"
+      ],
       "run_at": "document_idle",
-      "all_frames": false
+      "all_frames": false,
+      "exclude_matches": [
+        "https://www.tesco.com/groceries/*/basket",
+        "https://www.tesco.com/groceries/*/basket/*",
+        "https://www.tesco.com/groceries/*/trolley",
+        "https://www.tesco.com/groceries/*/trolley/*",
+        "https://www.tesco.com/groceries/*/checkout",
+        "https://www.tesco.com/groceries/*/checkout/*",
+        "https://www.tesco.com/groceries/*/orders",
+        "https://www.tesco.com/groceries/*/orders/*"
+      ]
     }
   ],
   "browser_specific_settings": {

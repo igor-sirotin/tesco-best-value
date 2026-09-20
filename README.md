@@ -99,7 +99,7 @@ npm install     # jsdom, for the DOM tests only
 npm test
 ```
 
-33 tests: the pricing engine against real Tesco offer strings and product
+37 tests: the pricing engine against real Tesco offer strings and product
 names, plus end-to-end runs of the actual content script against Tesco-shaped
 markup in `demo/`. The offer strings and titles in `test/parse.test.js` are
 verbatim from live pages captured in September 2026.
@@ -160,7 +160,10 @@ one of them broke something, and the fixes are the reason it behaves:
 * **Cotton buds ranked first on a dishwasher page**, because a 200 pack is
   cheap per item. Only things measured in the page's unit are ranked now.
 * **A dishwasher tablet won "best value" on the toilet roll page.** It came
-  from a recommendation carousel. Carousels are badged but never ranked.
+  from outside the results grid — Tesco renders your basket in a side panel on
+  every listing page, so the same five items showed up everywhere. Anything
+  outside the main grid is badged but never ranked, and the basket panel is now
+  skipped entirely (below).
 * **Moist wipes outranked toilet rolls** at 1.33p/tissue. Units are grouped
   into families: a capsule and a tablet are both one wash and compete; a wipe
   and a roll do not.
@@ -173,6 +176,62 @@ Offer wording found in the wild and now handled: `Any 4 for 3 Clubcard Price -
 Cheapest Product Free`, `Any 3 for 2`, `£6.90 Better than Half Price Clubcard
 Price`, `£8.00 Save 1/3 Clubcard Price`, and the `Any 5 for £2.50` mini-can
 multibuy.
+
+## Basket and checkout
+
+The extension never touches your basket or the checkout. Two layers, because
+Tesco is a single-page app:
+
+* `exclude_matches` in the manifest keeps the script off `/basket`,
+  `/trolley`, `/checkout` and `/orders` when they are loaded directly.
+* A runtime path check covers navigating there without a page load, which is
+  what actually happens on Tesco.
+
+The mini-basket panel that sits on listing pages is skipped too, matched on
+`basket`/`trolley` in a container's class, id, `data-testid`, `data-auto` or
+`aria-label`. Only the path excludes a page, never the query string, so
+searching for "basket liners" still works.
+
+## Performance
+
+Early versions made Tesco noticeably slower. Measured on a captured
+dishwasher-tablet page with `tools/bench.js`:
+
+| | before | after |
+| --- | --- | --- |
+| Cost of one scan | 736 ms | **7 ms** |
+| Rescans while the page sits idle (6s) | 6 | **0** |
+| Time inside the extension | 4877 ms | **7 ms** |
+| Style recalculation | 4549 ms | **28 ms** |
+| Grid reorders | 7 | **0** |
+
+What was wrong:
+
+* **It kept waking itself up.** Repainting removed each badge before inserting
+  a new one; the removal was a DOM mutation, the MutationObserver saw it and
+  scheduled another scan — forever, about once a second. Our own writes are now
+  fenced off with a flag and `takeRecords()`.
+* **Every scan rebuilt everything.** A badge whose text has not changed is left
+  alone, which is what removed nearly all the style recalculation.
+* **Tile discovery was quadratic.** Each ancestor was asked for its product
+  links with `querySelectorAll`, re-scanning the whole grid near the top of
+  every chain. It now counts products in one upward pass.
+* **Reading a tile was quadratic too.** `textContent` on every element re-walks
+  that element's subtree; a single pass over text nodes replaced it.
+* **The grid was re-sorted on every scan**, even with sorting off. It now
+  compares against the order already on screen and does nothing when it matches.
+* **Layout was thrashed** by resolving each tile's card with
+  `getComputedStyle` and `getBoundingClientRect` between DOM writes. Resolved
+  once per tile and cached.
+* **Nothing checked whether anything had changed.** A scan now compares product
+  ids and tile text length first and bails out early.
+
+`TBV_STATS` in the console reports scans, skipped scans, per-scan milliseconds
+and mutation counts if you want to check it yourself.
+
+```bash
+node tools/bench.js fixtures/your-page.html 6
+```
 
 ## Limits, honestly
 
