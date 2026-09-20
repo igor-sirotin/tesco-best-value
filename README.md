@@ -100,12 +100,34 @@ You can also open `demo/dishwasher-tablets.html` or `demo/mini-cans.html`
 directly in a browser — they load the real extension code, so you can see the
 badges without going near Tesco.
 
+### Checking it against a real page
+
+Tesco's edge blocks datacentre IPs, so a real page has to be captured from a
+normal browser session. Save one (`fixtures/README.md` has a one-line console
+snippet), drop it in `fixtures/`, and:
+
+```bash
+npm run check fixtures/your-page.html
+```
+
+That prints every tile the extension found — the price it read, the offer it
+took, the pack size it derived and where from — ranked by unit price, followed
+by anything that looks wrong and every offer string it saw. Unrecognised offer
+wording shows up here first.
+
+Captures in `fixtures/` are also picked up automatically by
+`test/fixtures.test.js`, which asserts that tiles are detected, prices are
+plausible, no "discount" is ever worse than the shelf price, and every tile
+gets a badge. They are gitignored, because a saved page can contain your
+basket, your name and session tokens.
+
 ## Limits, honestly
 
 * It has been tested against the mock pages in `demo/`, which reproduce Tesco's
-  tile structure, but **not against a live tesco.com session** — I had no
-  browser access while building it. Expect to spend five minutes checking it on
-  a real page.
+  tile structure, but **not against a live tesco.com session** — Tesco's Akamai
+  edge returns 403 to datacentre IPs, so the build environment could not reach
+  a real page. Capture one and run `npm run check` on it (see above); that is
+  the five minutes worth spending.
 * If something looks wrong, tick **Log details to console** in the popup (or
   run `TBV_DEBUG()` in DevTools). It prints a table of every product: the price
   it read, the offers it found, the pack size it derived and where that came

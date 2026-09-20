@@ -4,8 +4,9 @@
   "private": true,
   "description": "Browser extension that highlights the best value products on Tesco by real price per kg/litre/tablet.",
   "scripts": {
-    "test": "node --test test/parse.test.js test/dom.test.js",
-    "zip": "rm -f tesco-best-value.zip && zip -r tesco-best-value.zip manifest.json src icons README.md"
+    "test": "node --test test/parse.test.js test/dom.test.js test/fixtures.test.js",
+    "zip": "rm -f tesco-best-value.zip && zip -r tesco-best-value.zip manifest.json src icons README.md",
+    "check": "node tools/check-page.js"
   },
   "devDependencies": {
     "jsdom": "^26.0.0"
