@@ -196,11 +196,40 @@
 
   // -------------------------------------------------------------- badges --
 
+  /*
+   * A tile's visual card is usually an inner wrapper, not the <li> itself:
+   * the <li> is a bare grid cell and the white, rounded, bordered box lives
+   * one or two levels down. Putting the badge in the <li> leaves it stranded
+   * above the card, so walk down the first-child chain to the styled box.
+   */
+  function cardOf(tile) {
+    var tileWidth = tile.getBoundingClientRect().width;
+    var el = tile;
+    for (var i = 0; i < 4; i++) {
+      var child = el.firstElementChild;
+      if (!child || child.classList.contains('tbv-badge')) break;
+      var rect = child.getBoundingClientRect();
+      if (!tileWidth || rect.width < tileWidth * 0.8) break;
+      var cs;
+      try { cs = getComputedStyle(child); } catch (e) { break; }
+      var bg = cs.backgroundColor;
+      var painted = (bg && bg !== 'transparent' && !/rgba\(0,\s*0,\s*0,\s*0\)/.test(bg)) ||
+        parseFloat(cs.borderTopWidth) > 0 ||
+        (cs.borderTopLeftRadius && cs.borderTopLeftRadius !== '0px');
+      el = child;
+      if (painted) return child;
+    }
+    return tile;
+  }
+
   function clearBadges() {
     document.querySelectorAll('.tbv-badge').forEach(function (n) { n.remove(); });
     document.querySelectorAll('[' + STATE_ATTR + ']').forEach(function (n) {
       n.removeAttribute(STATE_ATTR);
-      n.classList.remove('tbv-tile', 'tbv-best', 'tbv-good', 'tbv-poor', 'tbv-unknown');
+      n.classList.remove('tbv-tile');
+    });
+    document.querySelectorAll('.tbv-card').forEach(function (n) {
+      n.classList.remove('tbv-card', 'tbv-best', 'tbv-good', 'tbv-unknown');
     });
   }
 
@@ -255,18 +284,21 @@
       var tile = p.tileEl;
       if (!tile || !tile.isConnected) return;
 
-      var existing = tile.querySelector(':scope > .tbv-badge');
+      var existing = tile.querySelector('.tbv-badge');
       if (existing) existing.remove();
 
       tile.classList.add('tbv-tile');
-      tile.classList.remove('tbv-best', 'tbv-good', 'tbv-poor', 'tbv-unknown');
       tile.setAttribute(STATE_ATTR, '1');
 
-      if (!p.unit) tile.classList.add('tbv-unknown');
-      else if (p.rank === 1) tile.classList.add('tbv-best');
-      else if (p.rank && p.rank <= settings.highlightTop) tile.classList.add('tbv-good');
+      var card = cardOf(tile);
+      card.classList.add('tbv-card');
+      card.classList.remove('tbv-best', 'tbv-good', 'tbv-unknown');
 
-      tile.insertBefore(badgeFor(p), tile.firstChild);
+      if (!p.unit) card.classList.add('tbv-unknown');
+      else if (p.rank === 1) card.classList.add('tbv-best');
+      else if (p.rank && p.rank <= settings.highlightTop) card.classList.add('tbv-good');
+
+      card.insertBefore(badgeFor(p), card.firstChild);
     });
   }
 

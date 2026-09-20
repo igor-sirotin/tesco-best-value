@@ -57,9 +57,11 @@ A panel sits at the bottom right of every Tesco listing page:
 | **Sort page by best value** | Reorders the grid, cheapest unit price first. |
 | **Highlight top** | How many tiles get the green outline. |
 
-Each tile gets a badge: the real unit price, `BEST VALUE` or `+N%` versus the
-winner, and a note explaining the numbers — `buy 5 · Clubcard · 50p ea (was
-85p) · 40 tablets`.
+Each tile gets a badge inside the product card, inset from its edges: the real
+unit price, `BEST VALUE` or `+N%` versus the winner, and a note explaining the
+numbers — `buy 5 · Clubcard · 50p ea (was 85p) · 40 tablets`. The winner gets a
+solid green badge and a green ring around the card, the next few a lighter
+green, everything else a neutral chip.
 
 The same controls are in the toolbar popup, and they sync across Tesco tabs.
 
@@ -100,6 +102,21 @@ verbatim from live pages captured in September 2026.
 You can also open `demo/dishwasher-tablets.html` or `demo/mini-cans.html`
 directly in a browser — they load the real extension code, so you can see the
 badges without going near Tesco.
+
+### Seeing it
+
+`tools/shoot.js` renders a captured page in headless Chromium with the
+extension injected, so design changes can be checked against Tesco's real card
+styling rather than guessed at:
+
+```bash
+npx playwright install chromium     # one-off, ~150MB
+node tools/shoot.js fixtures/your-page.html out.png 4 best
+```
+
+The page's own scripts are blocked (its React would otherwise re-render over
+the saved DOM) while its stylesheets and images still load. `best` centres the
+shot on the winning tile.
 
 ### Checking it against a real page
 

@@ -9,6 +9,7 @@
     "check": "node tools/check-page.js"
   },
   "devDependencies": {
-    "jsdom": "^26.0.0"
+    "jsdom": "^26.0.0",
+    "playwright": "^1.63.0"
   }
 }
