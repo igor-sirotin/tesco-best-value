@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="660" height="252" viewBox="0 0 660 252" role="img"
-     aria-label="Two Tesco product tiles. The cheaper one carries a green BEST VALUE badge reading 9.25p per tablet; the other a grey badge reading 12.75p per tablet, plus 38 percent.">
+     aria-label="Two identical Tesco product tiles. The cheaper one carries a green BEST VALUE badge reading 9.25p per tablet; the other a grey badge reading 12.75p per tablet, plus 38 percent. The tiles themselves are unchanged.">
   <style>
     .title { font: 13px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: #12263f; }
     .price { font: 700 15px system-ui, sans-serif; fill: #12263f; }
@@ -10,8 +10,8 @@
   </style>
   <rect width="660" height="252" fill="#f6f7f8"/>
 
-  <!-- winner: green ring on the card, solid green badge inset at the top -->
-  <rect x="13" y="13" width="306" height="226" rx="10" fill="#fff" stroke="#00a862" stroke-width="2"/>
+  <!-- winner: solid green badge inset at the top; the card itself is untouched -->
+  <rect x="13" y="13" width="306" height="226" rx="10" fill="#fff" stroke="#e0e3e6"/>
   <rect x="27" y="27" width="278" height="62" rx="9" fill="#00a862"/>
   <text class="value" x="39" y="49" fill="#fff">9.25p/tablet</text>
   <rect x="39" y="56" width="74" height="15" rx="7.5" fill="#fff" fill-opacity=".22"/>
@@ -22,7 +22,7 @@
   <text class="price" x="27" y="196">£3.70</text>
   <text class="sub"   x="27" y="212">£5.44/kg</text>
 
-  <!-- runner-up: Tesco's own border, neutral badge -->
+  <!-- runner-up: same card, neutral badge -->
   <rect x="341" y="13" width="306" height="226" rx="10" fill="#fff" stroke="#e0e3e6"/>
   <rect x="355" y="27" width="278" height="62" rx="9" fill="#eef2f6"/>
   <text class="value" x="367" y="49" fill="#12263f">12.75p/tablet</text>

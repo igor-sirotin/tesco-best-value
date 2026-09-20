@@ -4,21 +4,14 @@
 
 /*
  * The card is Tesco's own white box. The badge is inserted as its first child
- * and inset from its edges, so it reads as part of the product tile rather
- * than a strip bolted above it.
+ * and inset from its edges, so it reads as part of the product tile.
+ *
+ * Nothing is drawn on the card itself - no tint, ring, glow, radius or fade.
+ * Tesco's tiles are left exactly as Tesco draws them and the ranking is
+ * carried entirely by the badge. The .tbv-best / .tbv-good / .tbv-unknown
+ * classes are still set on the card, so they can be styled from a userstyle
+ * if you do want the item marked.
  */
-.tbv-card {
-  position: relative;
-  border-radius: 10px;
-  transition: box-shadow .16s ease;
-}
-.tbv-card.tbv-best {
-  box-shadow: 0 0 0 2px #00a862, 0 8px 22px rgba(0, 168, 98, .18);
-}
-.tbv-card.tbv-good {
-  box-shadow: 0 0 0 1px rgba(0, 168, 98, .55);
-}
-.tbv-card.tbv-unknown .tbv-badge { opacity: .75; }
 
 .tbv-badge {
   display: flex;

@@ -35,10 +35,17 @@ const focusBest = process.argv[5] === 'best';
   });
 
   await page.goto('file://' + path.resolve(pageArg), { waitUntil: 'load' });
+
+  // Without the chrome APIs the content script reads settings from
+  // localStorage, so TBV_SETTINGS lets a shot exercise sorting or a forced
+  // basis: TBV_SETTINGS='{"sort":true}' node tools/shoot.js ...
+  if (process.env.TBV_SETTINGS) {
+    await page.evaluate((json) => localStorage.setItem('tbv', json), process.env.TBV_SETTINGS);
+  }
   await page.addStyleTag({ path: path.join(__dirname, '..', 'src', 'content.css') });
   await page.addScriptTag({ path: path.join(__dirname, '..', 'src', 'parse.js') });
   await page.addScriptTag({ path: path.join(__dirname, '..', 'src', 'content.js') });
-  await page.waitForTimeout(1800);
+  await page.waitForTimeout(2200);
 
   const n = await page.locator('.tbv-tile').count();
   if (!n) { console.error('no badged tiles rendered'); await browser.close(); process.exit(1); }

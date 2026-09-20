@@ -55,13 +55,18 @@ A panel sits at the bottom right of every Tesco listing page:
 | **Compare by** | `Auto` picks the basis that covers most of the page. Force `Per item / tablet` when Tesco's £/kg is useless. |
 | **Use Clubcard & multibuy prices** | On by default. Turn off to compare shelf prices only. |
 | **Sort page by best value** | Reorders the grid, cheapest unit price first. |
-| **Highlight top** | How many tiles get the green outline. |
+| **Highlight top** | How many badges get the green treatment. |
 
 Each tile gets a badge inside the product card, inset from its edges: the real
 unit price, `BEST VALUE` or `+N%` versus the winner, and a note explaining the
-numbers — `buy 5 · Clubcard · 50p ea (was 85p) · 40 tablets`. The winner gets a
-solid green badge and a green ring around the card, the next few a lighter
-green, everything else a neutral chip.
+numbers — `buy 5 · Clubcard · 50p ea (was 85p) · 40 tablets`. The winner's
+badge is solid green, the next few are a lighter green, everything else is a
+neutral chip.
+
+Nothing is drawn on the tile itself — no tint, ring, glow or fade. Tesco's
+cards are left exactly as Tesco draws them and the badge carries the ranking on
+its own. The `tbv-best`, `tbv-good` and `tbv-unknown` classes are still set on
+the card, so a userstyle can mark the item too if you want that.
 
 The same controls are in the toolbar popup, and they sync across Tesco tabs.
 
@@ -94,7 +99,7 @@ npm install     # jsdom, for the DOM tests only
 npm test
 ```
 
-28 tests: the pricing engine against real Tesco offer strings and product
+33 tests: the pricing engine against real Tesco offer strings and product
 names, plus end-to-end runs of the actual content script against Tesco-shaped
 markup in `demo/`. The offer strings and titles in `test/parse.test.js` are
 verbatim from live pages captured in September 2026.
