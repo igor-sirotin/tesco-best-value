@@ -15,9 +15,21 @@ const FIXTURES = path.join(__dirname, '..', 'fixtures');
 const SRC = ['parse.js', 'content.js']
   .map((f) => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'));
 
-const files = fs.existsSync(FIXTURES)
-  ? fs.readdirSync(FIXTURES).filter((f) => f.endsWith('.html'))
-  : [];
+// Walk fixtures/ so captures can be kept in subfolders. Browser "Save Page
+// As" writes a sibling <name>_files directory of assets - those contain
+// fragments, not listing pages, so they are skipped.
+function findCaptures(dir, base = '') {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const rel = base ? path.join(base, entry.name) : entry.name;
+    if (entry.isDirectory()) {
+      return entry.name.endsWith('_files') ? [] : findCaptures(path.join(dir, entry.name), rel);
+    }
+    return entry.name.endsWith('.html') ? [rel] : [];
+  });
+}
+
+const files = findCaptures(FIXTURES);
 
 async function analyse(file) {
   const html = fs.readFileSync(path.join(FIXTURES, file), 'utf8');

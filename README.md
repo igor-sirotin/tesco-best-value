@@ -116,11 +116,14 @@ took, the pack size it derived and where from — ranked by unit price, followed
 by anything that looks wrong and every offer string it saw. Unrecognised offer
 wording shows up here first.
 
-Captures in `fixtures/` are also picked up automatically by
-`test/fixtures.test.js`, which asserts that tiles are detected, prices are
-plausible, no "discount" is ever worse than the shelf price, and every tile
-gets a badge. They are gitignored, because a saved page can contain your
-basket, your name and session tokens.
+Captures anywhere under `fixtures/` (subfolders included) are picked up
+automatically by `test/fixtures.test.js`, which asserts that tiles are
+detected, prices are plausible, no "discount" is ever worse than the shelf
+price, and every tile gets a badge. Browser "Save Page As" asset folders are
+skipped.
+
+Everything under `fixtures/` is gitignored except this README, because a saved
+Tesco page contains your basket, your name and session tokens.
 
 ## What real pages changed
 
