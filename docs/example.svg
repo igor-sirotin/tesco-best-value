@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="150" viewBox="0 0 640 150" role="img" aria-label="Example badges on two Tesco tiles">
+  <style>
+    .t { font: 13px system-ui, sans-serif; fill: #12263f; }
+    .n { font: 11px system-ui, sans-serif; fill: #12263f; opacity: .75; }
+    .v { font: 700 15px system-ui, sans-serif; }
+    .tag { font: 700 9px system-ui, sans-serif; letter-spacing: .4px; }
+  </style>
+  <rect width="640" height="150" fill="#f6f7f8"/>
+
+  <rect x="12" y="12" width="300" height="126" rx="8" fill="#fff" stroke="#00a862" stroke-width="3"/>
+  <rect x="24" y="24" width="276" height="40" rx="6" fill="#00a862"/>
+  <text class="v" x="34" y="42" fill="#fff">11.25p/tablet</text>
+  <rect x="146" y="30" width="74" height="15" rx="4" fill="#ffffff" fill-opacity=".25"/>
+  <text class="tag" x="152" y="41" fill="#fff">BEST VALUE</text>
+  <text class="n" x="34" y="58" fill="#fff">40 tablets</text>
+  <text class="t" x="24" y="88">Tesco Dishwasher Tablets All In 1 Lemon 40 Pack</text>
+  <text class="t" x="24" y="110" font-weight="700">£4.50</text>
+  <text class="n" x="24" y="126">£6.25/kg</text>
+
+  <rect x="328" y="12" width="300" height="126" rx="8" fill="#fff" stroke="#e0e3e6"/>
+  <rect x="340" y="24" width="276" height="40" rx="6" fill="#eef2f6"/>
+  <text class="v" x="350" y="42">22.5p/tablet</text>
+  <rect x="454" y="30" width="34" height="15" rx="4" fill="#000" fill-opacity=".08"/>
+  <text class="tag" x="460" y="41">+100%</text>
+  <text class="n" x="350" y="58">buy 2 · Clubcard · £18.00 ea (was £24.00) · 80 tablets</text>
+  <text class="t" x="340" y="88">Finish Powerball Quantum Ultimate 80 Pack</text>
+  <text class="t" x="340" y="110" font-weight="700">£24.00</text>
+  <text class="n" x="340" y="126">£16.00/kg</text>
+</svg>

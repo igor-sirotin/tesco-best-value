@@ -1,0 +1,136 @@
+/* Tesco Best Value - injected UI. Scoped under .tbv-* so nothing leaks. */
+
+.tbv-tile {
+  position: relative;
+  border-radius: 8px;
+  transition: box-shadow .15s ease, background-color .15s ease;
+}
+.tbv-tile.tbv-best {
+  box-shadow: 0 0 0 3px #00a862, 0 4px 14px rgba(0, 168, 98, .25);
+  background: rgba(0, 168, 98, .06);
+}
+.tbv-tile.tbv-good {
+  box-shadow: 0 0 0 2px rgba(0, 168, 98, .45);
+}
+.tbv-tile.tbv-unknown { opacity: .72; }
+
+.tbv-badge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  margin: 0 0 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #eef2f6;
+  color: #12263f;
+  font: 600 13px/1.25 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  z-index: 2;
+  position: relative;
+}
+.tbv-badge-best { background: #00a862; color: #fff; }
+.tbv-badge-good { background: #d6f2e5; color: #05603a; }
+.tbv-badge-unknown { background: #f1f1f1; color: #767676; font-weight: 500; }
+
+.tbv-badge .tbv-value { font-size: 15px; font-weight: 700; letter-spacing: -.2px; }
+.tbv-badge .tbv-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .4px;
+  text-transform: uppercase;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, .25);
+}
+.tbv-badge-good .tbv-tag,
+.tbv-badge .tbv-delta { background: rgba(0, 0, 0, .08); }
+.tbv-badge .tbv-note {
+  flex-basis: 100%;
+  font-size: 11px;
+  font-weight: 500;
+  opacity: .85;
+}
+
+/* ----------------------------------------------------------- the panel -- */
+
+.tbv-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483000;
+  width: 250px;
+  border-radius: 10px;
+  background: #fff;
+  color: #12263f;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .22);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow: hidden;
+}
+.tbv-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  background: #00539f;
+  color: #fff;
+}
+.tbv-panel-title { font-weight: 700; font-size: 13px; }
+.tbv-collapse {
+  all: unset;
+  cursor: pointer;
+  width: 20px;
+  height: 20px;
+  text-align: center;
+  border-radius: 4px;
+  font-size: 15px;
+  line-height: 19px;
+}
+.tbv-collapse:hover { background: rgba(255, 255, 255, .18); }
+.tbv-panel.tbv-collapsed .tbv-panel-body { display: none; }
+
+.tbv-panel-body { padding: 10px 12px 12px; }
+.tbv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.tbv-row.tbv-check { justify-content: flex-start; }
+.tbv-row span { font-size: 12px; }
+.tbv-row select,
+.tbv-row input[type="number"] {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 5px;
+  border: 1px solid #ccd4de;
+  border-radius: 5px;
+  background: #fff;
+  color: inherit;
+}
+.tbv-row input[type="number"] { width: 54px; }
+.tbv-row input[type="checkbox"] { margin: 0; flex: none; }
+
+.tbv-status {
+  margin: 10px 0 8px;
+  padding-top: 9px;
+  border-top: 1px solid #e6eaef;
+  font-size: 12px;
+}
+.tbv-status .tbv-muted { color: #767676; }
+
+.tbv-rescan {
+  all: unset;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  cursor: pointer;
+  text-align: center;
+  padding: 6px 0;
+  border-radius: 6px;
+  background: #00539f;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+.tbv-rescan:hover { background: #00427f; }

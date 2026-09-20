@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Tesco Best Value",
+  "version": "1.0.0",
+  "description": "Highlights the best value products on Tesco by real price per kg/litre/tablet, including Clubcard and multibuy offers.",
+  "icons": {
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": ["storage"],
+  "host_permissions": ["https://www.tesco.com/*"],
+  "action": {
+    "default_title": "Tesco Best Value",
+    "default_popup": "src/popup.html",
+    "default_icon": {
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.tesco.com/*"],
+      "js": ["src/parse.js", "src/content.js"],
+      "css": ["src/content.css"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "tesco-best-value@local",
+      "strict_min_version": "115.0"
+    }
+  }
+}
