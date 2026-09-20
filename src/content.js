@@ -215,7 +215,8 @@
     }
 
     var rank = product.rank;
-    var cls = rank === 1 ? 'tbv-badge-best' : (rank <= settings.highlightTop ? 'tbv-badge-good' : '');
+    var cls = rank === 1 ? 'tbv-badge-best'
+      : (rank && rank <= settings.highlightTop ? 'tbv-badge-good' : '');
     if (cls) badge.classList.add(cls);
 
     var parts = [];
@@ -223,7 +224,7 @@
 
     if (rank === 1) {
       parts.push('<span class="tbv-tag">BEST VALUE</span>');
-    } else if (product.pctWorse !== null) {
+    } else if (rank && product.pctWorse !== null) {
       parts.push('<span class="tbv-tag tbv-delta">+' + product.pctWorse.toFixed(0) + '%</span>');
     }
 
@@ -237,6 +238,8 @@
     if (product.unit.source === 'title') {
       notes.push(trimNum(product.unit.size) + ' ' + product.unit.label + (product.unit.size > 1 ? 's' : ''));
     }
+    if (product.offGrid) notes.push('not in these results');
+    else if (product.unranked) notes.push('not compared here');
     if (notes.length) parts.push('<span class="tbv-note">' + notes.join(' · ') + '</span>');
 
     badge.innerHTML = parts.join('');
@@ -261,7 +264,7 @@
 
       if (!p.unit) tile.classList.add('tbv-unknown');
       else if (p.rank === 1) tile.classList.add('tbv-best');
-      else if (p.rank <= settings.highlightTop) tile.classList.add('tbv-good');
+      else if (p.rank && p.rank <= settings.highlightTop) tile.classList.add('tbv-good');
 
       tile.insertBefore(badgeFor(p), tile.firstChild);
     });
@@ -365,7 +368,7 @@
     var skipped = products.length - comparable;
     var lines = [];
     if (basis) {
-      var unitName = comparable && products.find(function (x) { return x.unit; }).unit.label;
+      var unitName = T.dominantLabel(products);
       lines.push('<strong>' + comparable + '</strong> compared ' +
                  (settings.basis === 'auto' ? 'by ' + (unitName ? 'per ' + unitName : BASIS_LABEL[basis]) +
                   ' <em>(auto)</em>' : BASIS_LABEL[basis]));
@@ -397,13 +400,36 @@
       return product;
     });
 
-    var basis = settings.basis === 'auto' ? T.chooseBasis(products) : settings.basis;
-    if (basis) T.rankProducts(products, basis);
-    else products.forEach(function (p) { p.unit = null; p.rank = null; p.pctWorse = null; });
+    /*
+     * Recommendation and sponsored carousels sit outside the main results
+     * grid. Left in, a dishwasher tablet from a carousel wins "best value" on
+     * a toilet roll page. They still get a badge - just no rank.
+     */
+    var grid = gridOf(products);
+    var inGrid = grid
+      ? products.filter(function (p) { return p.tileEl.parentElement === grid; })
+      : products;
+    var offGrid = products.filter(function (p) { return inGrid.indexOf(p) === -1; });
+    products.forEach(function (p) { p.offGrid = false; });
+    offGrid.forEach(function (p) { p.offGrid = true; });
+
+    var basis = settings.basis === 'auto' ? T.chooseBasis(inGrid) : settings.basis;
+    // Only in auto mode: forcing "per item" means the user asked for everything.
+    var strongOnly = settings.basis === 'auto' && basis === 'count' && T.isStrongCountPage(inGrid);
+    if (basis) {
+      T.rankProducts(inGrid, basis, { strongOnly: strongOnly });
+      offGrid.forEach(function (p) {
+        p.unit = T.unitPriceFor(p, basis);
+        p.rank = null;
+        p.pctWorse = null;
+      });
+    } else {
+      products.forEach(function (p) { p.unit = null; p.rank = null; p.pctWorse = null; });
+    }
 
     paint(products);
-    applySort(products);
-    syncPanel(products, basis);
+    applySort(inGrid);
+    syncPanel(inGrid, basis);
 
     lastProducts = products;
     lastBasis = basis;

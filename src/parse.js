@@ -45,7 +45,7 @@
   // the number and the word ("60 dishwasher tablets", "51 large washes").
   var STRONG_COUNT_SRC =
     'tablets?|tabs?|capsules?|pods?|sachets?|washes|sheets?|rolls?|wipes?|' +
-    'teabags?|nappies|servings?|portions?|doses?|pairs?|cycles?|loads?|' +
+    'tea\\s?bags?|tissues?|nappies|servings?|portions?|doses?|pairs?|cycles?|loads?|' +
     'applications?|uses';
 
   function singular(word) {
@@ -110,7 +110,7 @@
    * washing pods, toilet rolls etc. comparable.
    */
   function parseSizeFromTitle(title) {
-    var out = { mass: null, volume: null, count: null, countLabel: null };
+    var out = { mass: null, volume: null, count: null, countLabel: null, countStrong: false };
     if (!title) return out;
 
     var t = ' ' + String(title).toLowerCase()
@@ -160,13 +160,13 @@
       if (opts.strong) score += 3;                 // "tablets" beats a bare "pack"
       if (opts.weak) score -= 1;                   // bare "x38"
       score += index / 10000;                      // pack size tends to come last
-      candidates.push({ count: count, label: label, score: score });
+      candidates.push({ count: count, label: label, score: score, strong: !!opts.strong });
     }
 
     // Words that turn a following number into part of a product name.
     var MODIFIER_BEFORE = /\b(?:in|no|size|number|step|stage|factor|spf|type|vol|age|month|months|year|years|plus|max|ultra|all)\s+$/;
 
-    re = new RegExp('\\b(\\d+)\\s+((?:[a-z]+\\s+){0,2}?)(' + STRONG_COUNT_SRC + ')\\b', 'g');
+    re = new RegExp('\\b(\\d+)\\s+((?:[a-z]+\\s+){0,3}?)(' + STRONG_COUNT_SRC + ')\\b', 'g');
     while ((m = re.exec(t)) !== null) {
       var filler = m[2].trim() ? m[2].trim().split(/\s+/).length : 0;
       addCandidate(parseFloat(m[1]), singular(m[3]), m.index, {
@@ -174,6 +174,14 @@
         strong: true,
         modifierBefore: MODIFIER_BEFORE.test(t.slice(0, m.index))
       });
+    }
+
+    // Tesco writes some pack sizes with a trailing s: "Lemon 85s Dishwasher
+    // Tablets", "Quantum 64s Dishwasher Tablets 665.6g".
+    re = new RegExp('\\b(\\d+)s\\s+((?:[a-z]+\\s+){0,3}?)(' + STRONG_COUNT_SRC + ')\\b', 'g');
+    while ((m = re.exec(t)) !== null) {
+      var filler2 = m[2].trim() ? m[2].trim().split(/\s+/).length : 0;
+      addCandidate(parseFloat(m[1]), singular(m[3]), m.index, { filler: filler2, strong: true });
     }
 
     re = /\bpack of\s+(\d+)\b/g;
@@ -198,12 +206,16 @@
       candidates.forEach(function (c) { if (c.score > winner.score) winner = c; });
       out.count = winner.count;
       out.countLabel = winner.label;
+      out.countStrong = winner.strong;
 
       // If any specific count word appears in the title, use it as the label
-      // even when the winning number came from a generic "30 Pack".
+      // even when the winning number came from a generic "30 Pack". A pack of
+      // 40 described as tablets is still counted in tablets.
       if (out.countLabel === 'item') {
-        var word = t.match(new RegExp('\\b(' + STRONG_COUNT_SRC + ')\\b'));
-        if (word) out.countLabel = singular(word[1]);
+        var wordRe = new RegExp('\\b(' + STRONG_COUNT_SRC + ')\\b', 'g');
+        var lastWord = null, wm;
+        while ((wm = wordRe.exec(t)) !== null) lastWord = wm[1];
+        if (lastWord) { out.countLabel = singular(lastWord); out.countStrong = true; }
       }
     }
 
@@ -337,7 +349,7 @@
     var measures = {};
     if (titleSize.mass) measures.mass = { size: titleSize.mass, label: 'kg', source: 'title' };
     if (titleSize.volume) measures.volume = { size: titleSize.volume, label: 'litre', source: 'title' };
-    if (titleSize.count) measures.count = { size: titleSize.count, label: titleSize.countLabel || 'item', source: 'title' };
+    if (titleSize.count) measures.count = { size: titleSize.count, label: titleSize.countLabel || 'item', source: 'title', strong: !!titleSize.countStrong };
 
     if (tescoUnit && derived > 0 && !measures[tescoUnit.basis]) {
       measures[tescoUnit.basis] = { size: derived, label: tescoUnit.label, source: 'tesco' };
@@ -373,12 +385,73 @@
    * Ties break towards count, which is the basis Tesco never shows and the one
    * that actually answers "which dishwasher tablet is cheapest".
    */
+  /*
+   * Units that are interchangeable for comparison. A dishwasher capsule and a
+   * dishwasher tablet are both one wash, so they belong in one ranking. A
+   * moist wipe and a toilet roll are not, however much a search page mixes
+   * them together.
+   */
+  var LABEL_FAMILY = {
+    tablet: 'dose', tab: 'dose', capsule: 'dose', pod: 'dose', sachet: 'dose',
+    wash: 'dose', load: 'dose', cycle: 'dose', use: 'dose', dose: 'dose',
+    application: 'dose',
+    sheet: 'sheet', tissue: 'sheet', wipe: 'sheet',
+    bag: 'bag', teabag: 'bag', 'tea bag': 'bag',
+    serving: 'serving', portion: 'serving'
+  };
+
+  function labelFamily(label) {
+    return LABEL_FAMILY[String(label || '').toLowerCase()] || String(label || '');
+  }
+
+  /*
+   * Does this basis say anything useful about this product? A pack size of one
+   * backed out of an "each" price (a slate platter, an apple corer) is true but
+   * vacuous, and enough of them on a page will drag the whole page onto a
+   * per-item basis where the actual groceries stop being comparable.
+   */
+  function covers(product, basis) {
+    var u = unitPriceFor(product, basis);
+    if (!u) return false;
+    if (basis === 'count' && u.source === 'tesco' && u.size <= 1) return false;
+    return true;
+  }
+
+  // True when most of what is on the page is sold in discrete units of use.
+  function isStrongCountPage(products) {
+    var bases = ['count', 'mass', 'volume'];
+    var comparable = 0, strong = 0;
+    products.forEach(function (p) {
+      var any = false;
+      bases.forEach(function (b) { if (unitPriceFor(p, b)) any = true; });
+      if (!any) return;
+      comparable++;
+      if (covers(p, 'count') && p.measures.count && p.measures.count.strong) strong++;
+    });
+    return !!comparable && strong >= Math.max(2, comparable * 0.5);
+  }
+
   function chooseBasis(products) {
-    var order = ['count', 'mass', 'volume'];
+    /*
+     * Things sold as discrete units of use - tablets, washes, rolls, nappies -
+     * are compared per unit even when Tesco prints a price per kg and the pack
+     * weight also appears in the title. Raw coverage alone gets this wrong:
+     * on a dishwasher tablet page nearly every title carries both, and the
+     * weight is the useless one.
+     */
+    if (isStrongCountPage(products)) return 'count';
+
+    /*
+     * Otherwise weight and volume beat a generic "pack of N", which is usually
+     * an accident of the title rather than how you would compare the thing.
+     * This order matters on mixed search results: "Appletiser" also returns
+     * slate serving platters, and the bottles are what you want compared.
+     */
+    var order = ['mass', 'volume', 'count'];
     var bestBasis = null, bestScore = -1;
     order.forEach(function (basis, idx) {
       var n = 0;
-      products.forEach(function (p) { if (unitPriceFor(p, basis)) n++; });
+      products.forEach(function (p) { if (covers(p, basis)) n++; });
       var score = n * 10 + (order.length - idx);
       if (n > 0 && score > bestScore) { bestScore = score; bestBasis = basis; }
     });
@@ -389,15 +462,54 @@
    * Rank products on a basis. Returns the same array annotated with
    * `unit`, `rank` (1 = best value) and `pctWorse` vs the winner.
    */
-  function rankProducts(products, basis) {
+  function rankProducts(products, basis, opts) {
+    opts = opts || {};
     var scored = [];
     products.forEach(function (p) {
       var u = unitPriceFor(p, basis);
+      /*
+       * A search for dishwasher tablets also returns cotton buds. Both are
+       * countable, so per-item both are "comparable" - but calling a 200 pack
+       * of cotton buds the best value on that page is nonsense. When the page
+       * is being compared per unit of use, rank only the things measured in
+       * such a unit.
+       */
+      if (u && opts.strongOnly && basis === 'count' &&
+          !(p.measures.count && p.measures.count.strong)) u = null;
       p.unit = u;
       p.rank = null;
       p.pctWorse = null;
+      p.unranked = false;
       if (u) scored.push(p);
     });
+
+    /*
+     * A "pack of one" backed out of an each-price is not a unit price, it is
+     * just the price. Show it, never rank on it.
+     */
+    if (basis === 'count') {
+      scored = scored.filter(function (p) {
+        if (p.unit.source === 'tesco' && p.unit.size <= 1) { p.unranked = true; return false; }
+        return true;
+      });
+
+      // Compare like with like: rank only the dominant family of unit.
+      var tally = {}, dominant = null;
+      scored.forEach(function (p) {
+        var f = labelFamily(p.unit.label);
+        tally[f] = (tally[f] || 0) + 1;
+      });
+      Object.keys(tally).forEach(function (f) {
+        if (dominant === null || tally[f] > tally[dominant]) dominant = f;
+      });
+      if (dominant !== null) {
+        scored = scored.filter(function (p) {
+          if (labelFamily(p.unit.label) === dominant) return true;
+          p.unranked = true;
+          return false;
+        });
+      }
+    }
     scored.sort(function (a, b) { return a.unit.value - b.unit.value; });
     var bestValue = scored.length ? scored[0].unit.value : null;
     scored.forEach(function (p, i) {
@@ -418,6 +530,19 @@
     return '£' + v.toFixed(2);
   }
 
+  // The unit label most of the ranked products share.
+  function dominantLabel(products) {
+    var tally = {}, best = null;
+    products.forEach(function (p) {
+      if (!p.unit || p.unranked) return;
+      tally[p.unit.label] = (tally[p.unit.label] || 0) + 1;
+    });
+    Object.keys(tally).forEach(function (k) {
+      if (best === null || tally[k] > tally[best]) best = k;
+    });
+    return best;
+  }
+
   function formatUnitPrice(unit) {
     if (!unit) return '-';
     return formatMoney(unit.value) + '/' + unit.label;
@@ -434,6 +559,10 @@
     evaluateProduct: evaluateProduct,
     unitPriceFor: unitPriceFor,
     chooseBasis: chooseBasis,
+    isStrongCountPage: isStrongCountPage,
+    covers: covers,
+    labelFamily: labelFamily,
+    dominantLabel: dominantLabel,
     rankProducts: rankProducts,
     formatMoney: formatMoney,
     formatUnitPrice: formatUnitPrice

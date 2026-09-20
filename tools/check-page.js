@@ -23,7 +23,7 @@ const SRC = ['parse.js', 'content.js'].map((f) =>
   fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'));
 
 const pad = (s, n) => String(s === null || s === undefined ? '-' : s).padEnd(n).slice(0, n);
-const money = (v) => (v === null || v === undefined ? '-' : (v < 1 ? (v * 100).toFixed(2) + 'p' : '£' + v.toFixed(2)));
+let money = (v) => (v === null || v === undefined ? '-' : String(v));   // replaced with TBV's formatter once loaded
 
 (async () => {
   const html = fs.readFileSync(file, 'utf8');
@@ -36,6 +36,7 @@ const money = (v) => (v === null || v === undefined ? '-' : (v < 1 ? (v * 100).t
   const win = dom.window;
   const T = win.TBV;
   const products = win.TBV_DEBUG ? win.TBV_DEBUG() : [];
+  money = (v) => (v === null || v === undefined ? '-' : T.formatMoney(v));
 
   console.log('\nFile: %s  (%s KB)', file, Math.round(html.length / 1024));
   console.log('Product links in page: %d', win.document.querySelectorAll('a[href*="/products/"]').length);
@@ -49,15 +50,21 @@ const money = (v) => (v === null || v === undefined ? '-' : (v < 1 ? (v * 100).t
     process.exit(1);
   }
 
-  const basis = products.find((p) => p.unit) ? products.find((p) => p.unit).unit.label : null;
+  const basis = T.dominantLabel(products);
   console.log('Comparison basis:      %s\n', basis ? 'per ' + basis : '(none - nothing comparable)');
 
   console.log(pad('#', 4) + pad('unit price', 15) + pad('shelf', 9) + pad('pay', 9) +
               pad('qty', 5) + pad('cc', 4) + pad('pack', 16) + pad('src', 7) + 'title');
   console.log('-'.repeat(120));
 
+  const ranked = products.filter((p) => !p.offGrid && !p.unranked);
+  console.log('Ranked:                %d of %d tiles', ranked.length, products.length);
+
+  // Ranked products first, in value order; everything else after.
+  const tier = (p) => (p.offGrid || p.unranked ? 1 : 0) + (p.unit ? 0 : 1);
   const sorted = products.slice().sort((a, b) => {
-    if (!a.unit) return 1;
+    if (tier(a) !== tier(b)) return tier(a) - tier(b);
+    if (!a.unit) return 0;
     if (!b.unit) return -1;
     return a.unit.value - b.unit.value;
   });
@@ -72,21 +79,31 @@ const money = (v) => (v === null || v === undefined ? '-' : (v < 1 ? (v * 100).t
       pad(p.usedClubcard ? 'yes' : '', 4) +
       pad(p.unit ? (Math.round(p.unit.size * 1000) / 1000) + ' ' + p.unit.label : '', 16) +
       pad(p.unit ? p.unit.source : '', 7) +
-      p.title.slice(0, 52));
+      (p.offGrid ? '[carousel] ' : (p.unranked ? '[unranked] ' : '')) + p.title.slice(0, 52));
   });
 
   // Things worth a human look.
   const warn = [];
   products.forEach((p) => {
     const t = p.title.slice(0, 44) || '(no title)';
-    if (p.basePrice === null) warn.push(`no price read        : ${t}`);
-    if (!p.unit) warn.push(`no pack size         : ${t}`);
+    if (p.basePrice === null) warn.push(`no price read           : ${t}`);
+    if (!p.unit) {
+      // Distinguish "we learnt nothing about this pack" from "this pack just
+      // isn't measured in the unit the rest of the page is compared by".
+      const has = Object.keys(p.measures || {});
+      warn.push(has.length
+        ? `not comparable per ${basis} (has ${has.join('/')}) : ${t}`
+        : `no size found anywhere  : ${t}`);
+    }
     if (p.basePrice !== null && (p.basePrice > 200 || p.basePrice < 0.05)) warn.push(`implausible price ${money(p.basePrice)} : ${t}`);
     if (p.unit && p.unit.value > 500) warn.push(`implausible unit price ${T.formatUnitPrice(p.unit)} : ${t}`);
     if (!p.title) warn.push('tile with no title - check title extraction');
     if (p.raw.promoTexts.length) {
       p.raw.promoTexts.forEach((txt) => {
-        if (!T.parsePromo(txt, p.basePrice)) warn.push(`offer text not understood: "${txt.slice(0, 70)}"`);
+        // Bare badge labels like "Clubcard Price" carry no price; ignore those.
+        if (T.parseMoney(txt) !== null && !T.parsePromo(txt, p.basePrice)) {
+          warn.push(`offer text not understood: "${txt.slice(0, 70)}"`);
+        }
       });
     }
   });

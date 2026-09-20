@@ -1,4 +1,7 @@
 node_modules/
 *.zip
 package-lock.json
-fixtures/*.html
+# Captured Tesco pages: they contain basket contents, the shopper's name and
+# session tokens. Keep everything under fixtures/ out of git except the notes.
+fixtures/**
+!fixtures/README.md

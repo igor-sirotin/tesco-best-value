@@ -221,3 +221,57 @@ test('products without size info are shown but not ranked', async (t) => {
   assert.ok(badges.some((b) => /no unit data/.test(b)), 'unpriceable item is flagged, not hidden');
   assert.ok(dom.window.document.querySelector('.tbv-status').textContent.match(/without size info/));
 });
+
+test('recommendation carousels are badged but never win', async (t) => {
+  // Tesco puts "you might also like" rows on category pages. A dishwasher
+  // tablet from one of those must not be the best value on a toilet roll page.
+  const dom = await runOn(`
+    <main>
+      <ul class="results">
+        <li><a href="/groceries/en-GB/products/101">Tesco Luxury Soft White Toilet Tissue 16 Long Rolls</a><span>£7.50</span></li>
+        <li><a href="/groceries/en-GB/products/102">Tesco Luxury Soft White Toilet Tissue 4 Rolls</a><span>£2.00</span></li>
+        <li><a href="/groceries/en-GB/products/103">Tesco Luxury Soft Quilted Toilet Tissue 6 Long Rolls</a><span>£3.50</span></li>
+      </ul>
+      <section class="recommendations">
+        <ul>
+          <li><a href="/groceries/en-GB/products/201">Finish Quantum All In One 100 Dishwasher Tablets Lemon 1040g</a><span>£17.00</span></li>
+          <li><a href="/groceries/en-GB/products/202">Johnson's Baby Cotton Buds 200 Pack</a><span>£1.25</span></li>
+        </ul>
+      </section>
+    </main>`);
+  t.after(() => dom.window.close());
+  const doc = dom.window.document;
+
+  const best = doc.querySelector('.tbv-tile.tbv-best');
+  assert.ok(best, 'a winner was picked');
+  assert.match(best.textContent, /16 Long Rolls/, 'the cheapest roll wins, not a carousel item');
+  assert.match(best.querySelector('.tbv-badge').textContent, /46\.88p\/roll/);
+
+  // The carousel tiles still get a badge, just no rank and no highlight.
+  const tablets = Array.from(doc.querySelectorAll('li'))
+    .find((li) => /Dishwasher Tablets/.test(li.textContent));
+  assert.match(tablets.querySelector('.tbv-badge').textContent, /17p\/tablet/);
+  assert.match(tablets.querySelector('.tbv-badge').textContent, /not in these results/);
+  assert.ok(!tablets.classList.contains('tbv-best'));
+  assert.ok(!tablets.classList.contains('tbv-good'));
+});
+
+test('a unit that is not what the page sells is shown but not ranked', async (t) => {
+  const dom = await runOn(`
+    <ul>
+      <li><a href="/groceries/en-GB/products/301">Tesco Luxury Soft White Toilet Tissue 16 Long Rolls</a><span>£7.50</span></li>
+      <li><a href="/groceries/en-GB/products/302">Tesco Luxury Soft White Toilet Tissue 4 Rolls</a><span>£2.00</span></li>
+      <li><a href="/groceries/en-GB/products/303">Tesco Luxury Soft White Toilet Tissue 6 Long Rolls</a><span>£3.00</span></li>
+      <li><a href="/groceries/en-GB/products/304">Tesco Luxury Soft 60 Flushable Toilet Tissue Spring Fresh</a><span>80p</span></li>
+    </ul>`);
+  t.after(() => dom.window.close());
+  const doc = dom.window.document;
+
+  const wipes = Array.from(doc.querySelectorAll('li')).find((li) => /Flushable/.test(li.textContent));
+  const badge = wipes.querySelector('.tbv-badge').textContent;
+  assert.match(badge, /1\.33p\/tissue/, 'the shopper still sees the per-wipe price');
+  assert.match(badge, /not compared here/);
+  assert.ok(!wipes.classList.contains('tbv-best'), '1.33p/tissue must not beat 46.88p/roll');
+
+  assert.match(doc.querySelector('.tbv-tile.tbv-best').textContent, /16 Long Rolls/);
+});

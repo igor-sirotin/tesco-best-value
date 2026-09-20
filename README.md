@@ -92,9 +92,10 @@ npm install     # jsdom, for the DOM tests only
 npm test
 ```
 
-20 tests: the pricing engine against real offer strings and product names, plus
-end-to-end runs of the actual content script against Tesco-shaped markup in
-`demo/`.
+28 tests: the pricing engine against real Tesco offer strings and product
+names, plus end-to-end runs of the actual content script against Tesco-shaped
+markup in `demo/`. The offer strings and titles in `test/parse.test.js` are
+verbatim from live pages captured in September 2026.
 
 You can also open `demo/dishwasher-tablets.html` or `demo/mini-cans.html`
 directly in a browser — they load the real extension code, so you can see the
@@ -121,13 +122,43 @@ plausible, no "discount" is ever worse than the shelf price, and every tile
 gets a badge. They are gitignored, because a saved page can contain your
 basket, your name and session tokens.
 
+## What real pages changed
+
+The extension was checked against four captured Tesco pages — dishwasher
+tablets, toilet roll, a mini-cans promotion, and an "Appletiser" search. Every
+one of them broke something, and the fixes are the reason it behaves:
+
+* **Per kg won on a dishwasher tablet page.** Nearly every title carries both a
+  pack weight and a tablet count, and weight had marginally better coverage.
+  Coverage is now the wrong tie-breaker: a specific unit of use — tablet, wash,
+  roll, nappy — beats weight outright.
+* **Cotton buds ranked first on a dishwasher page**, because a 200 pack is
+  cheap per item. Only things measured in the page's unit are ranked now.
+* **A dishwasher tablet won "best value" on the toilet roll page.** It came
+  from a recommendation carousel. Carousels are badged but never ranked.
+* **Moist wipes outranked toilet rolls** at 1.33p/tissue. Units are grouped
+  into families: a capsule and a tablet are both one wash and compete; a wipe
+  and a roll do not.
+* **`£61.99/item` on a slate serving platter.** A pack of one is a price, not a
+  unit price — shown, never ranked.
+* **Pack sizes Tesco writes oddly**: `85s`, `Rolls X4` (four rolls, not four
+  tissues), and `50 Plastic Free Dishwasher Tablets` all failed to parse.
+
+Offer wording found in the wild and now handled: `Any 4 for 3 Clubcard Price -
+Cheapest Product Free`, `Any 3 for 2`, `£6.90 Better than Half Price Clubcard
+Price`, `£8.00 Save 1/3 Clubcard Price`, and the `Any 5 for £2.50` mini-can
+multibuy.
+
 ## Limits, honestly
 
-* It has been tested against the mock pages in `demo/`, which reproduce Tesco's
-  tile structure, but **not against a live tesco.com session** — Tesco's Akamai
-  edge returns 403 to datacentre IPs, so the build environment could not reach
-  a real page. Capture one and run `npm run check` on it (see above); that is
-  the five minutes worth spending.
+* **Mixed search results can pick an odd basis.** Searching "Appletiser" also
+  returns "Appetiser" serving platters, and on that page the platters are the
+  main grid while the drinks sit in a carousel — so it compares per item and
+  the drinks show no unit price. Force **Per litre** in the panel and it is
+  right again. That override exists for exactly this.
+* `Any 3 for 2 — Cheapest Product Free` is scored as if you buy three of the
+  same item, which is correct for that case but optimistic if you mix products:
+  the free one would be the cheapest of the three.
 * If something looks wrong, tick **Log details to console** in the popup (or
   run `TBV_DEBUG()` in DevTools). It prints a table of every product: the price
   it read, the offers it found, the pack size it derived and where that came
