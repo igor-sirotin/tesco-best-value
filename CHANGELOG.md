@@ -17,6 +17,7 @@ First public release, renamed from "Tesco Best Value" to "Best Value for Tesco".
 - Turning sorting off after more products loaded left the page out of order, and turning the extension
   off left it sorted.
 - Changing "Highlight top" did not recolour the badges.
+- The panel covered the buttons of Tesco's cookie banner.
 - Prices that Tesco updates in place were missed, and a page that never stops changing was never scanned.
 
 ### Added

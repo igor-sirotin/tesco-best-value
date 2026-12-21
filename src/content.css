@@ -81,7 +81,9 @@
   position: fixed;
   right: 16px;
   bottom: 16px;
-  z-index: 2147483000;
+  /* Over the products, under Tesco's header layer (10). That holds the cookie
+     banner and the menus, whose buttons must stay reachable. */
+  z-index: 9;
   color-scheme: light;
   width: 250px;
   border-radius: 10px;
