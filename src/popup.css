@@ -1,0 +1,201 @@
+/* Toolbar popup in the Igor Sirotin Design System. Values come from tokens.css; the base rules
+   below are adapted from the design system's components/bundle.css and its Input, Button,
+   Switch and SectionLabel components. Fonts are bundled (src/fonts), not loaded from a CDN. */
+
+@font-face { font-family: "Instrument Serif"; font-weight: 400; src: url(fonts/instrument-serif.woff2) format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 100 900; src: url(fonts/geist.woff2) format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 100 900; src: url(fonts/geist-mono.woff2) format("woff2"); }
+
+:root {
+  --type-title: var(--weight-regular) var(--text-xl) / var(--leading-snug) var(--font-display);
+  --type-body: var(--weight-regular) var(--text-base) / var(--leading-relaxed) var(--font-sans);
+  --type-small: var(--weight-regular) var(--text-sm) / var(--leading-normal) var(--font-sans);
+  --type-mono: var(--weight-regular) var(--text-xs) / var(--leading-normal) var(--font-mono);
+  --type-label: var(--weight-medium) var(--text-2xs) / 1 var(--font-mono);
+  --shadow-focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--focus-ring);
+  --dur-instant: 90ms;
+  --dur-fast: 140ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --transition-base: var(--dur-fast) var(--ease-out);
+  color-scheme: light dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-instant: 0ms; --dur-fast: 0ms; }
+}
+
+/* Dark theme follows the OS, same values as the design system's bundle.css. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: var(--gray-950);
+    --bg-subtle: #101010;
+    --surface-card: #121212;
+    --surface-sunken: #161616;
+    --surface-inverse: var(--gray-50);
+    --text-primary: var(--gray-50);
+    --text-secondary: var(--gray-400);
+    --text-tertiary: #808080;
+    --text-inverse: var(--gray-950);
+    --text-inverse-secondary: var(--gray-600);
+    --text-link: var(--gray-50);
+    --border: #242424;
+    --border-strong: #333333;
+    --border-inverse: var(--gray-300);
+    --accent: var(--gray-50);
+    --accent-fg: var(--gray-950);
+    --accent-hover: var(--gray-200);
+    --surface-inverse-hover: var(--gray-200);
+    --focus-ring: var(--gray-50);
+    --status-live: #5fae8c;
+    --hairline: rgba(255, 255, 255, 0.1);
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+
+/* Fixed width: a toolbar popup is sized by its content. */
+body {
+  width: 340px;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text-primary);
+  font: var(--type-small);
+  text-wrap: pretty;
+}
+p { margin: 0; }
+::selection { background: var(--text-primary); color: var(--bg); }
+
+/* Header: title in the display face, version in mono. */
+header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding: var(--space-7) var(--space-7) 0;
+}
+h1 {
+  margin: 0;
+  font: var(--type-title);
+  letter-spacing: var(--tracking-tight);
+}
+.version { font: var(--type-mono); color: var(--text-tertiary); }
+
+main { padding: 0 var(--space-7); }
+section { padding-top: var(--space-7); }
+
+/* SectionLabel: uppercase mono label with a trailing hairline. */
+.label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  margin: 0 0 var(--space-4);
+  font: var(--type-label);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.label::after { content: ""; flex: 1; height: var(--hairline-width); background: var(--border); }
+
+/* One setting per row: name on the left, control on the right. */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  min-height: 36px;
+  cursor: pointer;
+}
+main > .row { margin-top: var(--space-6); }
+
+/* Select and number field styled as the design system's Input. */
+.select { position: relative; flex: 0 0 160px; }
+.select::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: var(--space-5);
+  width: 6px;
+  height: 6px;
+  margin-top: -5px;
+  border-right: var(--hairline-width) solid var(--text-secondary);
+  border-bottom: var(--hairline-width) solid var(--text-secondary);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+select { position: relative; flex: 1 1 0; min-width: 0; }
+.select::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: var(--space-5);
+  width: 6px;
+  height: 6px;
+  margin-top: -5px;
+  border-right: var(--hairline-width) solid var(--text-secondary);
+  border-bottom: var(--hairline-width) solid var(--text-secondary);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+select, input[type="number"] {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  padding: 0 calc(var(--space-5) * 2 + 6px) 0 var(--space-5);
+  border: var(--hairline-width) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font: var(--type-small);
+  text-overflow: ellipsis;
+  outline: none;
+  cursor: pointer;
+  transition: border-color var(--transition-base);
+}
+input[type="number"] { flex: none; width: 64px; padding: 0 var(--space-4); font-variant-numeric: tabular-nums; cursor: text; }
+select:focus, input[type="number"]:focus { border-color: var(--text-primary); }
+
+input[role="switch"]:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+
+/* Switch: a checkbox drawn as the design system's track; the track inverts when on. */
+input[role="switch"] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border: var(--hairline-width) solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+  cursor: pointer;
+  transition: background var(--transition-base), border-color var(--transition-base);
+}
+input[role="switch"]::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-full);
+  background: var(--text-tertiary);
+  transition: transform var(--dur-fast) var(--ease-out), background var(--transition-base);
+}
+input[role="switch"]:checked { background: var(--accent); border-color: transparent; }
+input[role="switch"]:checked::before { background: var(--accent-fg); transform: translateX(14px); }
+
+/* Changes save on their own; the footer confirms it in words, then goes back to the notice. */
+footer {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: var(--space-7);
+  padding: 0 var(--space-7);
+  border-top: var(--hairline-width) solid var(--border);
+  font: var(--type-mono);
+  color: var(--text-tertiary);
+}
+#status:empty::before { content: "Not affiliated with Tesco"; }

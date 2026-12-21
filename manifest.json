@@ -1,50 +1,44 @@
 {
   "manifest_version": 3,
-  "name": "Tesco Best Value",
-  "version": "1.1.0",
-  "description": "Highlights the best value products on Tesco by real price per kg/litre/tablet, including Clubcard and multibuy offers.",
+  "name": "Best Value for Tesco",
+  "version": "1.2.0",
+  "description": "Shows the real price per kg, litre, tablet or sheet on Tesco, with Clubcard and multibuy offers included, and marks the best value.",
   "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
   "permissions": [
     "storage"
   ],
-  "host_permissions": [
-    "https://www.tesco.com/*"
-  ],
   "action": {
-    "default_title": "Tesco Best Value",
+    "default_title": "Best Value for Tesco",
     "default_popup": "src/popup.html",
     "default_icon": {
-      "48": "icons/icon48.png",
-      "128": "icons/icon128.png"
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
     }
   },
   "content_scripts": [
     {
       "matches": [
-        "https://www.tesco.com/*"
+        "https://www.tesco.com/shop/*",
+        "https://www.tesco.com/groceries/*"
+      ],
+      "exclude_matches": [
+        "https://www.tesco.com/shop/*/checkout*",
+        "https://www.tesco.com/groceries/*/checkout*"
       ],
       "js": [
+        "src/settings.js",
         "src/parse.js",
         "src/content.js"
       ],
       "css": [
         "src/content.css"
       ],
-      "run_at": "document_idle",
-      "all_frames": false,
-      "exclude_matches": [
-        "https://www.tesco.com/groceries/*/basket",
-        "https://www.tesco.com/groceries/*/basket/*",
-        "https://www.tesco.com/groceries/*/trolley",
-        "https://www.tesco.com/groceries/*/trolley/*",
-        "https://www.tesco.com/groceries/*/checkout",
-        "https://www.tesco.com/groceries/*/checkout/*",
-        "https://www.tesco.com/groceries/*/orders",
-        "https://www.tesco.com/groceries/*/orders/*"
-      ]
+      "run_at": "document_idle"
     }
   ],
   "browser_specific_settings": {

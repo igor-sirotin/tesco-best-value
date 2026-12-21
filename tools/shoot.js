@@ -43,6 +43,7 @@ const focusBest = process.argv[5] === 'best';
     await page.evaluate((json) => localStorage.setItem('tbv', json), process.env.TBV_SETTINGS);
   }
   await page.addStyleTag({ path: path.join(__dirname, '..', 'src', 'content.css') });
+  await page.addScriptTag({ path: path.join(__dirname, '..', 'src', 'settings.js') });
   await page.addScriptTag({ path: path.join(__dirname, '..', 'src', 'parse.js') });
   await page.addScriptTag({ path: path.join(__dirname, '..', 'src', 'content.js') });
   await page.waitForTimeout(2200);

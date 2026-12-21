@@ -150,7 +150,7 @@ test('the panel reports what it compared', async (t) => {
  * ------------------------------------------------------------------------ */
 
 const fs = require('node:fs');
-const SRC = ['parse.js', 'content.js']
+const SRC = ['settings.js', 'parse.js', 'content.js']
   .map((f) => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'));
 
 async function runOn(bodyHtml, url) {

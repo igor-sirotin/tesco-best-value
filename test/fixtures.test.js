@@ -12,7 +12,7 @@ const path = require('node:path');
 const { JSDOM, VirtualConsole } = require('jsdom');
 
 const FIXTURES = path.join(__dirname, '..', 'fixtures');
-const SRC = ['parse.js', 'content.js']
+const SRC = ['settings.js', 'parse.js', 'content.js']
   .map((f) => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'));
 
 // Walk fixtures/ so captures can be kept in subfolders. Browser "Save Page

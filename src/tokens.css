@@ -1,0 +1,137 @@
+/* Copied verbatim from the Claude Design system "Igor Sirotin Design System" (project/tokens.css).
+   Do not hand-edit: re-copy from the design system when tokens change. */
+/* Igor Sirotin Design System — generated from tokens.json */
+:root, [data-theme="light"] {
+  --gray-0: #ffffff;
+  --gray-50: #fafafa;
+  --gray-100: #f4f4f4;
+  --gray-200: #e7e7e7;
+  --gray-300: #d4d4d4;
+  --gray-400: #a3a3a3;
+  --gray-500: #737373;
+  --gray-600: #525252;
+  --gray-700: #3a3a3a;
+  --gray-800: #262626;
+  --gray-900: #171717;
+  --gray-950: #0a0a0a;
+  --bg: var(--gray-0);
+  --bg-subtle: var(--gray-50);
+  --surface-card: var(--gray-0);
+  --surface-sunken: var(--gray-100);
+  --surface-inverse: var(--gray-950);
+  --surface-inverse-hover: var(--gray-900);
+  --text-primary: var(--gray-900);
+  --text-secondary: var(--gray-600);
+  --text-tertiary: var(--gray-500);
+  --text-inverse: var(--gray-50);
+  --text-inverse-secondary: var(--gray-400);
+  --text-link: var(--gray-900);
+  --border: var(--gray-200);
+  --border-strong: var(--gray-300);
+  --border-inverse: var(--gray-800);
+  --icon-placeholder: var(--gray-300);
+  --accent: var(--gray-950);
+  --accent-fg: var(--gray-0);
+  --accent-hover: var(--gray-800);
+  --focus-ring: var(--gray-950);
+  --status-live: #2f6b4f;
+  --status-idle: var(--gray-400);
+  --data-positive: #2f6b4f;
+  --data-negative: #a8463d;
+  --data-positive-wash: #cddbd5;
+  --data-negative-wash: #ecd6d4;
+  --overlay: rgba(10,10,10,.4);
+  --hairline: rgba(10,10,10,.08);
+  --shadow-none: none;
+  --shadow-sm: 0 1px 2px rgba(10,10,10,.04);
+  --shadow-md: 0 4px 16px -6px rgba(10,10,10,.10);
+  --shadow-lg: 0 18px 48px -18px rgba(10,10,10,.22);
+}
+[data-theme="dark"] {
+  --bg: var(--gray-950);
+  --bg-subtle: #101010;
+  --surface-card: #121212;
+  --surface-sunken: #161616;
+  --surface-inverse: var(--gray-50);
+  --surface-inverse-hover: var(--gray-200);
+  --text-primary: var(--gray-50);
+  --text-secondary: var(--gray-400);
+  --text-tertiary: #808080;
+  --text-inverse: var(--gray-950);
+  --text-inverse-secondary: var(--gray-600);
+  --text-link: var(--gray-50);
+  --border: #242424;
+  --border-strong: #333333;
+  --border-inverse: var(--gray-300);
+  --icon-placeholder: var(--gray-500);
+  --accent: var(--gray-50);
+  --accent-fg: var(--gray-950);
+  --accent-hover: var(--gray-200);
+  --focus-ring: var(--gray-50);
+  --status-live: #5fae8c;
+  --status-idle: var(--gray-400);
+  --data-positive: #5fae8c;
+  --data-negative: #d9776c;
+  --data-positive-wash: #253e34;
+  --data-negative-wash: #482b27;
+  --hairline: rgba(255,255,255,.1);
+}
+:root {
+  --space-0: 0;
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-7: 24px;
+  --space-8: 32px;
+  --space-9: 48px;
+  --space-10: 64px;
+  --space-11: 96px;
+  --space-12: 128px;
+  --radius-none: 0;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
+  --radius-full: 999px;
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 15px;
+  --text-md: 17px;
+  --text-lg: 20px;
+  --text-xl: 26px;
+  --text-2xl: 34px;
+  --text-3xl: 46px;
+  --text-4xl: 62px;
+  --leading-tight: 1.1;
+  --leading-snug: 1.25;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.65;
+  --tracking-display: -0.03em;
+  --tracking-tight: -0.015em;
+  --tracking-normal: 0;
+  --tracking-wide: 0.08em;
+  --weight-light: 300;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --measure: 66ch;
+  --page-max: 704px;
+  --page-max-wide: 960px;
+  --page-gutter: 24px;
+  --header-height: 56px;
+  --hairline-width: 1px;
+  --font-display: "Instrument Serif", Georgia, serif;
+  --font-sans: "Geist", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.display { font-family: var(--font-display); font-size: 46px; line-height: 1.02; font-weight: 400; letter-spacing: -0.015em; }
+.title { font-family: var(--font-display); font-size: 26px; line-height: 1.25; font-weight: 400; letter-spacing: -0.015em; }
+.heading { font-family: var(--font-sans); font-size: 17px; line-height: 1.25; font-weight: 500; letter-spacing: -0.015em; }
+.body { font-family: var(--font-sans); font-size: 15px; line-height: 1.65; font-weight: 400; letter-spacing: 0; }
+.small { font-family: var(--font-sans); font-size: 13px; line-height: 1.5; font-weight: 400; }
+.mono { font-family: var(--font-mono); font-size: 12px; line-height: 1.5; font-weight: 400; }
+.label { font-family: var(--font-mono); font-size: 11px; line-height: 1; font-weight: 500; letter-spacing: 0.08em; }

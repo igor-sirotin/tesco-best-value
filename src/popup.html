@@ -1,41 +1,46 @@
 <!doctype html>
 <html lang="en-GB">
 <head>
-<meta charset="utf-8">
-<title>Tesco Best Value</title>
-<style>
-  body { width: 250px; margin: 0; padding: 12px 14px 14px; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #12263f; }
-  h1 { font-size: 14px; margin: 0 0 10px; color: #00539f; }
-  label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
-  label.check { justify-content: flex-start; }
-  span { font-size: 12px; }
-  select, input[type="number"] { font: inherit; font-size: 12px; padding: 3px 5px; border: 1px solid #ccd4de; border-radius: 5px; background: #fff; }
-  input[type="number"] { width: 56px; }
-  input[type="checkbox"] { margin: 0; flex: none; }
-  p.hint { margin: 10px 0 0; padding-top: 9px; border-top: 1px solid #e6eaef; font-size: 11px; color: #767676; }
-</style>
+  <meta charset="utf-8">
+  <title>Best Value for Tesco</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-<h1>Tesco Best Value</h1>
+  <header>
+    <h1>Best Value for Tesco</h1>
+    <span class="version" id="version"></span>
+  </header>
 
-<label class="check"><input type="checkbox" id="enabled"><span>Enabled</span></label>
+  <main>
+    <label class="row"><span>Show unit prices on Tesco</span><input type="checkbox" role="switch" id="enabled"></label>
 
-<label><span>Compare by</span>
-  <select id="basis">
-    <option value="auto">Auto</option>
-    <option value="count">Per item / tablet</option>
-    <option value="mass">Per kg</option>
-    <option value="volume">Per litre</option>
-  </select>
-</label>
+    <section>
+      <h2 class="label">Comparison</h2>
+      <label class="row"><span>Compare by</span>
+        <span class="select"><select id="basis">
+          <option value="auto">Auto</option>
+          <option value="count">Per item / tablet</option>
+          <option value="mass">Per kg</option>
+          <option value="volume">Per litre</option>
+        </select></span>
+      </label>
+      <label class="row"><span>Use Clubcard and multibuy prices</span><input type="checkbox" role="switch" id="clubcard"></label>
+    </section>
 
-<label class="check"><input type="checkbox" id="clubcard"><span>Use Clubcard &amp; multibuy</span></label>
-<label class="check"><input type="checkbox" id="sort"><span>Sort page by best value</span></label>
-<label><span>Highlight top</span><input type="number" id="highlightTop" min="1" max="20" step="1"></label>
-<label class="check"><input type="checkbox" id="debug"><span>Log details to console</span></label>
+    <section>
+      <h2 class="label">Page</h2>
+      <label class="row"><span>Sort by best value</span><input type="checkbox" role="switch" id="sort"></label>
+      <label class="row"><span>Highlight top</span><input type="number" id="highlightTop" min="1" max="20" step="1"></label>
+      <label class="row"><span>Log details to the console</span><input type="checkbox" role="switch" id="debug"></label>
+    </section>
+  </main>
 
-<p class="hint">Settings apply to open Tesco tabs straight away. The same controls sit in the panel at the bottom right of the page.</p>
+  <footer>
+    <span id="status" role="status"></span>
+  </footer>
 
-<script src="popup.js"></script>
+  <script src="settings.js"></script>
+  <script src="popup.js"></script>
 </body>
 </html>

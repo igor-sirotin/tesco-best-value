@@ -31,6 +31,7 @@ if (!pageArg) { console.error('usage: node tools/bench.js <page.html> [seconds]'
 
   const t0 = Date.now();
   await page.addStyleTag({ path: path.join(__dirname, '..', 'src', 'content.css') });
+  await page.addScriptTag({ path: path.join(__dirname, '..', 'src', 'settings.js') });
   await page.addScriptTag({ path: path.join(__dirname, '..', 'src', 'parse.js') });
   await page.addScriptTag({ path: path.join(__dirname, '..', 'src', 'content.js') });
 

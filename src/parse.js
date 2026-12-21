@@ -11,17 +11,15 @@
   // ---------------------------------------------------------------- money --
 
   // "£1.25", "£2", "75p", "33.0p"
-  var MONEY_SRC = '(?:£\\s*\\d+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?\\s*p(?![a-z]))';
+  var MONEY_SRC = '(?:£\\s*\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\d+(?:\\.\\d+)?\\s*p(?![a-z]))';
   var ONLY_MONEY_RE = new RegExp('^\\s*' + MONEY_SRC + '\\s*$', 'i');
 
   function parseMoney(text) {
     if (text === null || text === undefined) return null;
-    var s = String(text);
-    var pounds = s.match(/£\s*(\d+(?:\.\d+)?)/);
-    if (pounds) return parseFloat(pounds[1]);
-    var pence = s.match(/(\d+(?:\.\d+)?)\s*p(?![a-z])/i);
-    if (pence) return parseFloat(pence[1]) / 100;
-    return null;
+    // Whichever comes first: "60p Clubcard Price (£2.73/kg)" is 60p.
+    var m = String(text).match(/£\s*(\d+(?:,\d{3})*(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*p(?![a-z])/i);
+    if (!m) return null;
+    return m[1] ? parseFloat(m[1].replace(/,/g, '')) : parseFloat(m[2]) / 100;
   }
 
   // --------------------------------------------------------------- units ---
@@ -36,9 +34,10 @@
     'tea bag', 'bag', 'bags', 'nappy', 'nappies', 'serving', 'servings',
     'portion', 'portions', 'dose', 'doses', 'pair', 'pairs', 'can', 'cans',
     'bottle', 'bottles', 'slice', 'slices', 'use', 'uses', 'cycle', 'cycles',
-    'load', 'loads', 'application', 'applications', 'pack', 'packs', 'pk'
+    'load', 'loads', 'application', 'applications', 'pack', 'packs', 'pk',
+    'sht', 'shts'
   ];
-  var COUNT_WORD_SET = {};
+  var COUNT_WORD_SET = Object.create(null);
   COUNT_WORDS.forEach(function (w) { COUNT_WORD_SET[w] = true; });
 
   // Count words specific enough that we allow a couple of filler words between
@@ -53,6 +52,7 @@
     if (w === 'washes') return 'wash';
     if (w === 'nappies') return 'nappy';
     if (w === 'uses') return 'use';
+    if (w === 'sht' || w === 'shts') return 'sheet';     // Tesco's "£0.32/100sht"
     if (w === 'pk' || w === 'packs' || w === 'pack') return 'item';
     if (w === 'each' || w === 'ea' || w === 'pcs' || w === 'pc' ||
         w === 'pce' || w === 'units' || w === 'unit' || w === 'items' ||
@@ -102,6 +102,15 @@
 
   // ---------------------------------------------------------- pack sizing --
 
+  // The last specific count word in a title, singular: what the pack holds.
+  function countWord(title) {
+    var t = String(title || '').toLowerCase();
+    var words = t.match(new RegExp('\\b(?:' + STRONG_COUNT_SRC + ')\\b', 'g'));
+    if (words) return singular(words[words.length - 1]);
+    // "Nappy Pants Size 7 22 Pack", "Easy Fit Pants Size 8 28 Pack".
+    return /\b(?:nappy|pants)\b/.test(t) ? 'nappy' : null;
+  }
+
   /*
    * Pull mass / volume / count out of a product title.
    *
@@ -116,6 +125,7 @@
     var t = ' ' + String(title).toLowerCase()
       .replace(/[×✕✖]/g, 'x')
       .replace(/(\d),(\d{3})\b/g, '$1$2')
+      .replace(/(\d)w(?= wash)/g, '$1')          // "25W washes"
       .replace(/\s+/g, ' ') + ' ';
 
     var m, re;
@@ -131,6 +141,15 @@
       if (out.count === null) { out.count = parseFloat(m[1]); out.countLabel = 'item'; }
     }
 
+    // The other way round: "1.5L x 6".
+    re = /(\d+(?:\.\d+)?)\s*(kg|kgs|g|gr|gm|ml|mls|l|lt|ltr|litres?|cl)\s*x\s*(\d+)\b(?!\s*(?:kg|kgs|g|gr|gm|mg|ml|mls|l|lt|ltr|litres?|liters?|cl)\b)/g;
+    while ((m = re.exec(t)) !== null) {
+      var i3 = unitInfo(m[2]);
+      if (!i3 || out[i3.basis] !== null) continue;
+      var total2 = parseFloat(m[1]) * parseFloat(m[3]) * i3.factor;
+      if (total2 > 0) out[i3.basis] = total2;
+    }
+
     // 2. Plain size at the end of the title: "500g", "1.5 litre", "75cl".
     re = /(\d+(?:\.\d+)?)\s*(kg|kgs|g|gr|gm|ml|mls|l|lt|ltr|litres?|liters?|cl)\b/g;
     var lastMass = null, lastVolume = null;
@@ -138,7 +157,10 @@
       var i2 = unitInfo(m[2]);
       if (!i2) continue;
       // Don't re-read the per-item size of a multipack we already totalled.
-      if (/x\s*$/.test(t.slice(0, m.index)) || /\d\s*x\s*$/.test(t.slice(0, m.index))) continue;
+      // The digit matters: "Pepsi Max 2L" and "Kleenex 200g" end in an x too.
+      if (/\d\s*x\s*$/.test(t.slice(0, m.index))) continue;
+      // "1.7-2.1kg" is a range; Tesco's own unit price is the better source.
+      if (/\d\s*[-–]\s*$/.test(t.slice(0, m.index))) continue;
       var v = parseFloat(m[1]) * i2.factor;
       if (!(v > 0)) continue;
       if (i2.basis === 'mass') lastMass = v; else lastVolume = v;
@@ -159,6 +181,7 @@
       if (opts.modifierBefore) score -= 10;        // "in 1", "no 7", "size 4"
       if (opts.strong) score += 3;                 // "tablets" beats a bare "pack"
       if (opts.weak) score -= 1;                   // bare "x38"
+      if (label === 'sheet' && /\brolls?\b/.test(t)) score -= 5;   // "2 Rolls 100 Sheets"
       score += index / 10000;                      // pack size tends to come last
       candidates.push({ count: count, label: label, score: score, strong: !!opts.strong });
     }
@@ -184,7 +207,11 @@
       addCandidate(parseFloat(m[1]), singular(m[3]), m.index, { filler: filler2, strong: true });
     }
 
-    re = /\bpack of\s+(\d+)\b/g;
+    // "Multivitamin Tablets 90s", "Cube Tissues 56s": the word came first.
+    re = /\b(\d{1,3})s\b/g;
+    while ((m = re.exec(t)) !== null) addCandidate(parseFloat(m[1]), 'item', m.index, { weak: true });
+
+    re = /\b(?:pack|box|case|bag) of\s+(\d+)\b/g;
     while ((m = re.exec(t)) !== null) addCandidate(parseFloat(m[1]), 'item', m.index, { strong: true });
 
     re = /\b(\d+)\s*(?:pack|pk)\b/g;
@@ -212,10 +239,13 @@
       // even when the winning number came from a generic "30 Pack". A pack of
       // 40 described as tablets is still counted in tablets.
       if (out.countLabel === 'item') {
-        var wordRe = new RegExp('\\b(' + STRONG_COUNT_SRC + ')\\b', 'g');
-        var lastWord = null, wm;
-        while ((wm = wordRe.exec(t)) !== null) lastWord = wm[1];
-        if (lastWord) { out.countLabel = singular(lastWord); out.countStrong = true; }
+        var word = countWord(t);
+        if (word) { out.countLabel = word; out.countStrong = true; }
+        // "64 Sheets Pack of 2" is two lots of 64.
+        if (word === 'sheet') {
+          var each = candidates.filter(function (c) { return c.label === 'sheet'; })[0];
+          if (each) out.count *= each.count;
+        }
       }
     }
 
@@ -223,6 +253,25 @@
   }
 
   // -------------------------------------------------------------- promos ---
+
+  // "(£3.75/kg)": Tesco repeats the unit price next to a Clubcard price. It is
+  // never what you pay, so it goes before anything looks for money.
+  var BRACKET_UNIT_RE = new RegExp(
+    '\\(?\\s*' + MONEY_SRC + '\\s*\\/\\s*(?:\\d+(?:\\.\\d+)?)?\\s*[a-z]+(?:\\s+dr\\.?\\s*wt)?\\s*\\)?', 'gi');
+  var N_FOR_MONEY_SRC = '(\\d+)\\s*for\\s*(' + MONEY_SRC + ')';
+
+  /*
+   * How many prices a block of text has once multibuys and unit prices are set
+   * aside. More than a couple means it spans several offers and cannot be
+   * trusted; "2 for £20 or 3 for £29 or 4 for £38" is one offer.
+   */
+  function countLooseMoney(text) {
+    var rest = String(text || '')
+      .replace(BRACKET_UNIT_RE, ' ')
+      .replace(new RegExp(N_FOR_MONEY_SRC, 'gi'), ' ');
+    var m = rest.match(new RegExp(MONEY_SRC, 'gi'));
+    return m ? m.length : 0;
+  }
 
   /*
    * Understand one promotion line.
@@ -239,65 +288,88 @@
       .replace(/offer valid[\s\S]*$/, ' ')
       .replace(/\bt&?c?s? apply\b[\s\S]*$/, ' ')
       .replace(/[×✕]/g, 'x')
+      .replace(BRACKET_UNIT_RE, ' ')
       .split(/\s+[-–—]\s+/)[0]          // drop "- Selected Drinks Mini Cans 150ml"
       .replace(/\s+/g, ' ')
       .trim();
     if (!t) return null;
 
+    // The price of a meal deal is not the price of the sandwich, and a basket
+    // spend threshold is not the price of anything.
+    if (/meal deal|\bspend\b|\bup to\b/.test(t)) return null;
+
+    function offer(kind, qty, itemPrice, extra) {
+      return Object.assign({ kind: kind, qty: qty, itemPrice: itemPrice, clubcard: clubcard, text: full }, extra);
+    }
+
     var m;
 
     // "£1.50 each when you buy 2"
     m = t.match(new RegExp('(' + MONEY_SRC + ')\\s*(?:each|ea)?\\s*when you buy\\s*(\\d+)', 'i'));
-    if (m) {
+    if (m && !/\bsave\s*$/.test(t.slice(0, t.indexOf(m[1])))) {
       var p = parseMoney(m[1]), q = parseInt(m[2], 10);
-      if (p !== null && q > 0) return { kind: 'each-when-buy', qty: q, itemPrice: p, clubcard: clubcard, text: full };
+      if (p !== null && q > 0) return offer('each-when-buy', q, p);
     }
 
-    // "Any 5 for £2.50", "2 for £3", "Buy 3 for £10"
-    m = t.match(new RegExp('(?:any|buy)?\\s*(\\d+)\\s*for\\s*(' + MONEY_SRC + ')', 'i'));
-    if (m) {
+    // "Any 5 for £2.50", "Buy 3 for £10", "2 for £19 or 3 for £28": the
+    // cheapest per item wins.
+    var multi = null, re = new RegExp(N_FOR_MONEY_SRC, 'gi');
+    while ((m = re.exec(t)) !== null) {
       var qty = parseInt(m[1], 10), total = parseMoney(m[2]);
-      if (qty > 0 && total !== null) {
-        return { kind: 'multibuy', qty: qty, total: total, itemPrice: total / qty, clubcard: clubcard, text: full };
+      if (!(qty > 0) || total === null) continue;
+      if (!multi || total / qty < multi.itemPrice - 1e-9) {
+        multi = offer('multibuy', qty, total / qty, { total: total });
       }
     }
+    if (multi) return multi;
 
     // "3 for 2" - pay for fewer than you take.
     m = t.match(/\b(\d+)\s*for\s*(\d+)\b/);
     if (m && basePrice) {
       var take = parseInt(m[1], 10), pay = parseInt(m[2], 10);
-      if (take > pay && pay > 0) {
-        return { kind: 'n-for-m', qty: take, itemPrice: basePrice * pay / take, clubcard: clubcard, text: full };
-      }
+      if (take > pay && pay > 0) return offer('n-for-m', take, basePrice * pay / take);
     }
 
-    // "Buy 2 get 1 free"
-    m = t.match(/buy\s*(\d+)\s*get\s*(\d+)\s*free/);
-    if (m && basePrice) {
+    // "Buy 2 get 1 free", "Buy 1 get 1 half price"
+    m = t.match(/buy\s*(\d+)\s*get\s*(\d+)\s*(free|half price)/);
+    if (m) {
       var b = parseInt(m[1], 10), f = parseInt(m[2], 10);
-      if (b > 0 && f > 0) {
-        return { kind: 'bogof', qty: b + f, itemPrice: basePrice * b / (b + f), clubcard: clubcard, text: full };
-      }
+      if (!basePrice || !(b > 0) || !(f > 0)) return null;
+      var paid = m[3] === 'free' ? b : b + f / 2;
+      return offer('bogof', b + f, basePrice * paid / (b + f));
+    }
+    // "Buy one get second half price" - not half price on what you pick up.
+    if (/\bget\b|\b(?:2nd|second)\b/.test(t)) return null;
+
+    // "Buy 6 or more Save 25%", "Save 25% when you buy 6"
+    m = t.match(/\bbuy\s*(\d+)/);
+    var needs = m ? Math.max(1, parseInt(m[1], 10)) : 1;
+
+    // A price inside a Clubcard badge: "£2.00 Clubcard Price", "£8.00 Save 1/3
+    // Clubcard Price". The money in "Save 50p Clubcard Price" is not a price.
+    if (clubcard && needs === 1) {
+      var v = parseMoney(t.replace(new RegExp('\\b(?:save|was)\\s*' + MONEY_SRC, 'gi'), ' '));
+      if (v !== null) return offer('clubcard', 1, v);
     }
 
-    // A bare price inside a Clubcard badge: "£2.00 Clubcard Price".
-    if (clubcard) {
-      var v = parseMoney(t);
-      if (v !== null) return { kind: 'clubcard', qty: 1, itemPrice: v, clubcard: true, text: full };
+    // Discounts with no explicit new price.
+    if (!basePrice) return null;
+    if (/\bhalf price\b/.test(t)) return offer('half-price', needs, basePrice / 2);
+    m = t.match(/\bsave\s*(\d+(?:\.\d+)?)\s*%|\b(\d+(?:\.\d+)?)\s*%\s*off\b/);
+    if (m) {
+      var pct = parseFloat(m[1] || m[2]);
+      return pct > 0 && pct < 100 ? offer('percent', needs, basePrice * (1 - pct / 100)) : null;
     }
-
-    // "Half Price" / "Save 50p" with no explicit new price.
-    if (basePrice && /\bhalf price\b/.test(t)) {
-      return { kind: 'half-price', qty: 1, itemPrice: basePrice / 2, clubcard: clubcard, text: full };
+    m = t.match(/\b(?:save\s*)(\d)\s*\/\s*(\d)\b/);
+    if (m) {
+      var part = parseInt(m[1], 10) / parseInt(m[2], 10);
+      return part > 0 && part < 1 ? offer('fraction', needs, basePrice * (1 - part)) : null;
     }
-    if (basePrice) {
-      m = t.match(new RegExp('save\\s*(' + MONEY_SRC + ')', 'i'));
-      if (m) {
-        var save = parseMoney(m[1]);
-        if (save !== null && save < basePrice) {
-          return { kind: 'save', qty: 1, itemPrice: basePrice - save, clubcard: clubcard, text: full };
-        }
-      }
+    // Only for a single item: "Save £2 when you buy 3" could mean either.
+    m = t.match(new RegExp('\\bsave\\s*(' + MONEY_SRC + ')', 'i'));
+    if (m && needs === 1) {
+      var save = parseMoney(m[1]);
+      if (save !== null && save < basePrice) return offer('save', 1, basePrice - save);
     }
 
     return null;
@@ -351,6 +423,45 @@
     if (titleSize.volume) measures.volume = { size: titleSize.volume, label: 'litre', source: 'title' };
     if (titleSize.count) measures.count = { size: titleSize.count, label: titleSize.countLabel || 'item', source: 'title', strong: !!titleSize.countStrong };
 
+    /*
+     * Tesco's unit price is based on the shelf price, so what it implies is a
+     * check on the title. "Lager 330ml 12 Pack" reads as 330ml until Tesco says
+     * the price covers twelve times that.
+     */
+    if (tescoUnit && derived > 0) {
+      var own = measures[tescoUnit.basis];
+      var n = titleSize.count;
+      if (own && tescoUnit.basis !== 'count' && n > 1 &&
+          Math.abs(derived / (own.size * n) - 1) < 0.06) own.size *= n;
+
+      // "Bin Bags 70 Litre 10 Pack", sold per bag: the litres are not contents.
+      if (tescoUnit.basis === 'count') delete measures.volume;
+
+      /*
+       * Sold by the piece or the sheet: the published price is rounded, so the
+       * count it implies is only approximate, but it says which number in
+       * "Tesco 30 Bin Liner 50L" or "26 Easy Fit Nappy Pants Size 9" to use.
+       *
+       * Paper is always counted in sheets when Tesco does. That is a better
+       * measure than the number of rolls, which come in every length.
+       */
+      var sheets = tescoUnit.label === 'sheet';
+      if (tescoUnit.basis === 'count' && derived > 1.5) {
+        var slack = 0.02 + 0.005 / parseMoney(tescoUnit.raw);
+        var fits = function (x) { return Math.abs(x / derived - 1) < slack; };
+        var printed = (String(raw.title || '').match(/\d+/g) || []).map(Number).filter(fits)
+          .sort(function (a, b) { return Math.abs(a - derived) - Math.abs(b - derived); })[0];
+        var label = sheets ? 'sheet' : (countWord(raw.title) || tescoUnit.label);
+        if (measures.count && fits(measures.count.size)) {
+          if (sheets) measures.count.label = 'sheet';
+        } else if (printed) {
+          measures.count = { size: printed, label: label, source: 'title', strong: label !== 'item' };
+        } else if (sheets) {
+          measures.count = { size: derived, label: label, source: 'tesco', strong: true };
+        }
+      }
+    }
+
     if (tescoUnit && derived > 0 && !measures[tescoUnit.basis]) {
       measures[tescoUnit.basis] = { size: derived, label: tescoUnit.label, source: 'tesco' };
     }
@@ -381,24 +492,19 @@
   }
 
   /*
-   * Pick the basis that lets us compare the most products on the page.
-   * Ties break towards count, which is the basis Tesco never shows and the one
-   * that actually answers "which dishwasher tablet is cheapest".
-   */
-  /*
    * Units that are interchangeable for comparison. A dishwasher capsule and a
    * dishwasher tablet are both one wash, so they belong in one ranking. A
    * moist wipe and a toilet roll are not, however much a search page mixes
    * them together.
    */
-  var LABEL_FAMILY = {
+  var LABEL_FAMILY = Object.assign(Object.create(null), {
     tablet: 'dose', tab: 'dose', capsule: 'dose', pod: 'dose', sachet: 'dose',
     wash: 'dose', load: 'dose', cycle: 'dose', use: 'dose', dose: 'dose',
     application: 'dose',
     sheet: 'sheet', tissue: 'sheet', wipe: 'sheet',
     bag: 'bag', teabag: 'bag', 'tea bag': 'bag',
     serving: 'serving', portion: 'serving'
-  };
+  });
 
   function labelFamily(label) {
     return LABEL_FAMILY[String(label || '').toLowerCase()] || String(label || '');
@@ -494,7 +600,7 @@
       });
 
       // Compare like with like: rank only the dominant family of unit.
-      var tally = {}, dominant = null;
+      var tally = Object.create(null), dominant = null;
       scored.forEach(function (p) {
         var f = labelFamily(p.unit.label);
         tally[f] = (tally[f] || 0) + 1;
@@ -513,7 +619,9 @@
     scored.sort(function (a, b) { return a.unit.value - b.unit.value; });
     var bestValue = scored.length ? scored[0].unit.value : null;
     scored.forEach(function (p, i) {
-      p.rank = i + 1;
+      // Same price per unit, same rank: two winners rather than a "+0%".
+      var prev = scored[i - 1];
+      p.rank = prev && p.unit.value - prev.unit.value < 1e-9 ? prev.rank : i + 1;
       p.pctWorse = bestValue ? (p.unit.value / bestValue - 1) * 100 : 0;
     });
     return { ranked: scored, basis: basis, bestValue: bestValue };
@@ -523,7 +631,7 @@
 
   function formatMoney(v) {
     if (v === null || v === undefined || !isFinite(v)) return '-';
-    if (v < 1) {
+    if (v < 0.99995) {
       // Two decimals throughout: per-tablet gaps are often under a penny.
       return (v * 100).toFixed(2).replace(/\.?0+$/, '') + 'p';
     }
@@ -532,7 +640,7 @@
 
   // The unit label most of the ranked products share.
   function dominantLabel(products) {
-    var tally = {}, best = null;
+    var tally = Object.create(null), best = null;
     products.forEach(function (p) {
       if (!p.unit || p.unranked) return;
       tally[p.unit.label] = (tally[p.unit.label] || 0) + 1;
@@ -545,7 +653,18 @@
 
   function formatUnitPrice(unit) {
     if (!unit) return '-';
+    // Per sheet is a fraction of a penny; Tesco prints it per 100 too.
+    if (unit.label === 'sheet') return formatMoney(unit.value * 100) + '/100 sheets';
     return formatMoney(unit.value) + '/' + unit.label;
+  }
+
+  // "40 tablets", "1 roll", "2.5 kg", "53 washes"
+  function formatSize(size, label) {
+    var n = String(Math.round(size * 1000) / 1000);
+    if (label === 'kg' || size === 1) return n + ' ' + label;
+    if (/(?:s|sh|ch)$/.test(label)) return n + ' ' + label + 'es';
+    if (/[^aeiou]y$/.test(label)) return n + ' ' + label.slice(0, -1) + 'ies';
+    return n + ' ' + label + 's';
   }
 
   var api = {
@@ -556,6 +675,7 @@
     parseUnitPrice: parseUnitPrice,
     parseSizeFromTitle: parseSizeFromTitle,
     parsePromo: parsePromo,
+    countLooseMoney: countLooseMoney,
     evaluateProduct: evaluateProduct,
     unitPriceFor: unitPriceFor,
     chooseBasis: chooseBasis,
@@ -565,7 +685,8 @@
     dominantLabel: dominantLabel,
     rankProducts: rankProducts,
     formatMoney: formatMoney,
-    formatUnitPrice: formatUnitPrice
+    formatUnitPrice: formatUnitPrice,
+    formatSize: formatSize
   };
 
   root.TBV = api;

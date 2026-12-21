@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- 96px artwork inside a 128px canvas, per Chrome Web Store icon guidelines. -->
+  <rect x="16" y="16" width="96" height="96" rx="22" fill="#111111"/>
+  <g fill="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M64 38v34M49 58l15 15 15-15" stroke="#fafafa"/>
+    <path d="M44 90h40" stroke="#8a8a8a"/>
+  </g>
+</svg>

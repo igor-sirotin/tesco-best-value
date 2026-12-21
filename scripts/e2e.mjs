@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+// Runs the real extension in Chromium against a copy of Tesco's markup: manifest matches,
+// chrome.storage, and the popup talking to an open tab. No network needed.
+// Usage: npm run e2e
+import assert from 'node:assert/strict';
+import { launch, POPUP, SEARCH, DISHWASHER } from './browser.mjs';
+
+const ctx = await launch();
+const page = await ctx.newPage();
+const popup = await ctx.newPage();
+const badges = () => page.locator('.tbv-badge').count();
+const settle = (n) => page.waitForFunction((n) => document.querySelectorAll('.tbv-badge').length === n, n, { timeout: 5000 });
+const stored = () => popup.evaluate(() => chrome.storage.sync.get());
+
+let failed = false;
+async function scenario(name, fn) {
+  try {
+    await fn();
+    console.log(`ok - ${name}`);
+  } catch (e) {
+    failed = true;
+    console.log(`not ok - ${name}: ${e.message}`);
+  }
+}
+
+await scenario('badges a listing and picks a winner', async () => {
+  await page.goto(`${SEARCH}dishwasher%20tablets`);
+  await settle(DISHWASHER.length);
+  assert.match(await page.locator('.tbv-badge-best').innerText(), /9\.25p\/tablet/);
+});
+
+await scenario('the popup drives an open tab', async () => {
+  await popup.goto(POPUP);
+  await popup.locator('#sort').check();
+  await page.waitForFunction(() => /9\.25p/.test(document.querySelector('#list-content > li .tbv-badge')?.textContent));
+  await popup.locator('#basis').selectOption('mass');
+  await page.waitForFunction(() => /\/kg/.test(document.querySelector('.tbv-badge-best')?.textContent));
+  await popup.locator('#basis').selectOption('auto');
+  await popup.locator('#highlightTop').fill('99');
+  await popup.locator('#highlightTop').blur();
+  await popup.waitForFunction(() => document.querySelector('#highlightTop').value === '20');
+});
+
+await scenario('turning it off leaves the page as it was', async () => {
+  await popup.locator('#enabled').uncheck();
+  await settle(0);
+  assert.equal(await page.locator('.tbv-panel, .tbv-tile, .tbv-card').count(), 0);
+  assert.match(await page.locator('#list-content > li h2').first().innerText(), /85s Dishwasher/);
+  await popup.locator('#enabled').check();
+  await settle(DISHWASHER.length);
+});
+
+await scenario('the panel saves only what changed, and stays collapsed', async () => {
+  await page.locator('.tbv-collapse').click();
+  await popup.waitForFunction(async () => (await chrome.storage.sync.get()).collapsed === true);
+  assert.ok(!('clubcard' in await stored()), 'untouched settings are not written');
+  await page.reload();
+  await settle(DISHWASHER.length);
+  assert.equal(await page.locator('.tbv-panel-body').isVisible(), false);
+});
+
+await scenario('basket, orders, checkout and sign-in stay untouched', async () => {
+  for (const p of ['shop/en-GB/trolley', 'shop/en-GB/orders', 'shop/en-GB/checkout/delivery', 'account/auth/en-GB/login']) {
+    await page.goto(`https://www.tesco.com/${p}`);
+    await page.waitForTimeout(700);
+    assert.equal(await badges(), 0, p);
+    assert.equal(await page.locator('.tbv-panel').count(), 0, p);
+  }
+});
+
+await ctx.close();
+process.exit(failed ? 1 : 0);
