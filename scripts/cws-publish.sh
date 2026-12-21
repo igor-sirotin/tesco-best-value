@@ -12,10 +12,12 @@ base="https://chromewebstore.googleapis.com"
 item="publishers/${CWS_PUBLISHER_ID}/items/${CWS_ITEM_ID}"
 auth=(-H "Authorization: Bearer ${CWS_TOKEN}")
 # On an HTTP error, print the API's error body (curl keeps it with --fail-with-body) before failing.
+# The body goes through a file: on stdout, curl would put the body of every retried attempt before the last one.
+body="$(mktemp)"
+trap 'rm -f "$body"' EXIT
 api() {
-  local body
-  body="$(curl -sS --fail-with-body --retry 3 "${auth[@]}" "$@")" || { echo "$body" >&2; return 1; }
-  printf '%s\n' "$body"
+  curl -sS --fail-with-body --retry 3 -o "$body" "${auth[@]}" "$@" || { cat "$body" >&2; return 1; }
+  cat "$body"
 }
 
 echo "Uploading $zip"

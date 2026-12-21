@@ -107,8 +107,10 @@
     var t = String(title || '').toLowerCase();
     var words = t.match(new RegExp('\\b(?:' + STRONG_COUNT_SRC + ')\\b', 'g'));
     if (words) return singular(words[words.length - 1]);
-    // "Nappy Pants Size 7 22 Pack", "Easy Fit Pants Size 8 28 Pack".
-    return /\b(?:nappy|pants)\b/.test(t) ? 'nappy' : null;
+    // "Nappy Pants Size 7 22 Pack", "Easy Fit Pants Size 8 28 Pack", but not
+    // "Nappy Sacks 300 Pack" or a pack of boxers.
+    if (/\b(?:sacks?|bags?|bins?|refills?|liners?|cream|buckets?)\b/.test(t)) return null;
+    return /\bnappy\b|\bpants size\s*\d/.test(t) ? 'nappy' : null;
   }
 
   /*
@@ -160,7 +162,9 @@
       // The digit matters: "Pepsi Max 2L" and "Kleenex 200g" end in an x too.
       if (/\d\s*x\s*$/.test(t.slice(0, m.index))) continue;
       // "1.7-2.1kg" is a range; Tesco's own unit price is the better source.
-      if (/\d\s*[-–]\s*$/.test(t.slice(0, m.index))) continue;
+      // "Stage 1 - 800g" is not.
+      var from = t.slice(0, m.index).match(/(\d+(?:\.\d+)?)\s*[-–]\s*$/);
+      if (from && +from[1] < +m[1] && +from[1] > m[1] / 3) continue;
       var v = parseFloat(m[1]) * i2.factor;
       if (!(v > 0)) continue;
       if (i2.basis === 'mass') lastMass = v; else lastVolume = v;
@@ -341,9 +345,11 @@
     // "Buy one get second half price" - not half price on what you pick up.
     if (/\bget\b|\b(?:2nd|second)\b/.test(t)) return null;
 
-    // "Buy 6 or more Save 25%", "Save 25% when you buy 6"
-    m = t.match(/\bbuy\s*(\d+)/);
-    var needs = m ? Math.max(1, parseInt(m[1], 10)) : 1;
+    // "Buy 6 or more Save 25%", "Save 25% when you buy any 6", "Any 6 save 25%"
+    m = t.match(/\b(?:buy(?:\s*any)?|any)\s*(\d+)|\b(\d+)\s*or more\b/);
+    var needs = m ? Math.max(1, parseInt(m[1] || m[2], 10)) : 1;
+    // "Buy any three": several, but we can't tell how many.
+    if (!m && /\b(?:buy|any|or more)\b/.test(t)) return null;
 
     // A price inside a Clubcard badge: "£2.00 Clubcard Price", "£8.00 Save 1/3
     // Clubcard Price". The money in "Save 50p Clubcard Price" is not a price.

@@ -56,6 +56,20 @@ test('offers: discounts with a minimum quantity', () => {
   assert.strictEqual(promo('Buy one get second half price', 4), null);
 });
 
+test('offers: a quantity is never dropped', () => {
+  assert.deepStrictEqual([6, 6], [promo('Any 6 save 25% Clubcard Price', 8)].flatMap((o) => [o.qty, o.itemPrice]));
+  assert.strictEqual(promo('Save 25% when you buy any 6', 8).qty, 6);
+  assert.strictEqual(promo('Buy any 3 save £2 Clubcard Price', 5), null);
+  assert.strictEqual(promo('Buy any three save 25%', 8), null);
+});
+
+test('a dash is not always a range, and nappy sacks are not nappies', () => {
+  close(T.parseSizeFromTitle('Aptamil First Milk Stage 1 - 800g').mass, 0.8);
+  assert.strictEqual(T.parseSizeFromTitle('Chicken 1.7 - 2.1kg').mass, null);
+  assert.strictEqual(T.parseSizeFromTitle('Tesco Fred & Flo Nappy Sacks 300 Pack').countLabel, 'item');
+  assert.strictEqual(T.parseSizeFromTitle('Mens Pants 5 Pack').countLabel, 'item');
+});
+
 test('offers: money that is not the price', () => {
   // A meal deal costs what it costs with a drink and a snack.
   assert.strictEqual(promo('£3.85 Meal Deal Main Clubcard Price £4.25 Meal Deal Main Regular Price - Selected Drink', 4.5), null);
@@ -236,4 +250,30 @@ test('the basket under /shop/ is left alone, and coming back works', async (t) =
   page.win.history.pushState({}, '', '/shop/en-GB/search?query=demo');
   await wait(1200);
   assert.strictEqual(page.doc.querySelectorAll('.tbv-badge').length, before.length);
+});
+
+test('discounts without the word Clubcard are picked up from the page', async (t) => {
+  const page = await open(listing([
+    { title: 'Red Wine 75cl', price: '£8.00', offers: ['Buy 6 or more Save 25%'] },
+    { title: 'White Wine 75cl', price: '£9.00', offers: ['Save 1/3'] },
+    { title: 'Rose Wine 75cl', price: '£7.00' }
+  ]));
+  t.after(() => page.win.close());
+  const b = page.badges();
+  assert.match(b[0], /£8\.00\/litre.*buy 6 · £6\.00 ea/);
+  assert.match(b[1], /£8\.00\/litre.*£6\.00 ea/);
+});
+
+test("Tesco's own re-sort while sorted is what comes back", async (t) => {
+  const page = await open(listing(DISHWASHER));
+  t.after(() => page.win.close());
+  await page.set('.tbv-sort', true);
+  const grid = page.doc.querySelector('#list-content');
+  const reversed = [...grid.children].reverse();
+  const want = reversed.map((li) => li.querySelector('h2').textContent);
+  reversed.forEach((li) => grid.append(li));
+  await wait(450);
+  assert.notDeepStrictEqual(page.titles(), want, 'sorted again');
+  await page.set('.tbv-sort', false);
+  assert.deepStrictEqual(page.titles(), want);
 });

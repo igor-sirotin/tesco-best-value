@@ -17,7 +17,7 @@
   if (!T || !S) return;
 
   var PRODUCT_ID_RE = /\/products?\/(\d+)/;
-  var OFFER_KEYWORD_RE = /club\s*card|\bany\s*\d+\s*for\b|\b\d+\s*for\s*[£\d]|when you buy|buy\s*\d+\s*get|half price|\bsave\s*(?:£|\d+p)|meal deal|multibuy/i;
+  var OFFER_KEYWORD_RE = /club\s*card|\bany\s*\d+\s*for\b|\b\d+\s*for\s*[£\d]|when you buy|buy\s*\d+\s*get|half price|\bsave\s*(?:£|\d+(?:\.\d+)?\s*(?:p\b|%|\/\s*\d))|\d\s*%\s*off|meal deal|multibuy/i;
   var STATE_ATTR = 'data-tbv';
 
   /*
@@ -56,7 +56,7 @@
   var tileSig = new WeakMap();         // tile -> { id, text, badge } after painting
   var lastProducts = [];
   var lastOrder = null;                // { grid, children } as we left it, while sorting
-  var sorted = null;                   // { grid, original } while a grid is re-ordered
+  var sorted = null;                   // { grid, original, left } while a grid is re-ordered
   var active = false;                  // anything of ours on the page?
   var rescanTimer = null;
   var panel = null;
@@ -444,7 +444,7 @@
 
     var children = Array.from(grid.children);
     if (!sorted) sorted = { grid: grid, original: children };
-    else sorted.original = mergeOrder(sorted.original, children);
+    else sorted.original = tescoOrder(children);
 
     // Ranked by value, then shown-but-not-compared, then no unit price. The
     // unit price alone would put a 1p wipe above every toilet roll.
@@ -458,6 +458,20 @@
     var tiles = new Set(wanted);
     var next = 0;
     arrange(grid, children.map(function (el) { return tiles.has(el) ? wanted[next++] : el; }));
+    sorted.left = Array.from(grid.children);
+  }
+
+  /*
+   * Tesco's order for what is in the sorted grid now. If the tiles are not in
+   * the order we left them, Tesco has moved them (its own sort control), and
+   * the order we remembered is out of date.
+   */
+  function tescoOrder(children) {
+    var left = new Set(sorted.left), here = new Set(children);
+    var was = sorted.left.filter(function (el) { return here.has(el); });
+    var is = children.filter(function (el) { return left.has(el); });
+    var untouched = was.every(function (el, i) { return el === is[i]; });
+    return untouched ? mergeOrder(sorted.original, children) : children;
   }
 
   // The remembered order, minus what has gone, plus what has arrived since.
@@ -470,7 +484,7 @@
   function restoreOrder() {
     if (!sorted) return;
     var grid = sorted.grid;
-    if (grid.isConnected) arrange(grid, mergeOrder(sorted.original, Array.from(grid.children)));
+    if (grid.isConnected) arrange(grid, tescoOrder(Array.from(grid.children)));
     sorted = null;
   }
 
