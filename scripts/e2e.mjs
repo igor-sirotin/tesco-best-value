@@ -32,7 +32,12 @@ await scenario('badges a listing and picks a winner', async () => {
 await scenario('the popup drives an open tab', async () => {
   await popup.goto(POPUP);
   await popup.locator('#sort').check();
-  await page.waitForFunction(() => /9\.25p/.test(document.querySelector('#list-content > li .tbv-badge')?.textContent));
+  // The cheapest is on screen first, at the top left.
+  await page.waitForFunction(() => {
+    const at = (li) => { const r = li.getBoundingClientRect(); return r.top * 1e4 + r.left; };
+    const [first] = [...document.querySelectorAll('#list-content > li')].sort((a, b) => at(a) - at(b));
+    return /9\.25p/.test(first?.querySelector('.tbv-badge')?.textContent);
+  });
   await popup.locator('#basis').selectOption('mass');
   await page.waitForFunction(() => /\/kg/.test(document.querySelector('.tbv-badge-best')?.textContent));
   await popup.locator('#basis').selectOption('auto');
@@ -46,6 +51,7 @@ await scenario('turning it off leaves the page as it was', async () => {
   await settle(0);
   assert.equal(await page.locator('.tbv-panel, .tbv-tile, .tbv-card').count(), 0);
   assert.match(await page.locator('#list-content > li h2').first().innerText(), /85s Dishwasher/);
+  assert.equal(await page.locator('#list-content > li[style]').count(), 0, 'no order left behind');
   await popup.locator('#enabled').check();
   await settle(DISHWASHER.length);
 });

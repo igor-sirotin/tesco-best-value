@@ -13,6 +13,11 @@ First public release, renamed from "Tesco Best Value" to "Best Value for Tesco".
 - "2 for £20 or 3 for £29 or 4 for £38" was ignored; now the cheapest per item counts.
 - The pack size is checked against Tesco's own unit price, which fixes "330ml 12 Pack",
   "Bin Bags 70 Litre 10 Pack" and "26 Easy Fit Nappy Pants Size 9".
+- Offers with a condition after a dash, a "was" and "now" price, or split over several elements were misread.
+- The unit price next to a Clubcard price could be taken for the shelf one.
+- Packs of packs ("12 x 52 Pack", "72 Sheets 8 Pack") were counted as one pack.
+- With Clubcard and multibuy prices off, other multibuys still counted.
+- Tesco's own sorting came out scrambled while the page was sorted by best value.
 - Sorting could put a product that is not compared above the best value.
 - Turning sorting off after more products loaded left the page out of order, and turning the extension
   off left it sorted.
@@ -31,6 +36,7 @@ First public release, renamed from "Tesco Best Value" to "Best Value for Tesco".
 ### Security
 
 - Loads only on `/shop/` and `/groceries/`, not on account or sign-in pages. No host permission.
+- Offers are no longer read from product names, which Marketplace sellers write.
 - Text from the page is never inserted as HTML, stored settings are validated, and the site's own
   `localStorage` is no longer used as a fallback.
 

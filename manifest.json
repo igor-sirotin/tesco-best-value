@@ -27,7 +27,9 @@
         "https://www.tesco.com/groceries/*"
       ],
       "exclude_matches": [
+        "https://www.tesco.com/shop/checkout*",
         "https://www.tesco.com/shop/*/checkout*",
+        "https://www.tesco.com/groceries/checkout*",
         "https://www.tesco.com/groceries/*/checkout*"
       ],
       "js": [

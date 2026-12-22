@@ -67,7 +67,7 @@ The extension never touches your basket or the checkout.
 
 * The manifest limits it to `/shop/` and `/groceries/`, so it does not load on
   account or sign-in pages, and excludes the checkout.
-* The basket, trolley and orders paths are checked at runtime: everything is
+* The basket, trolley, orders, checkout and account paths are checked at runtime: everything is
   removed there and nothing is read. They are not excluded in the manifest,
   because then badges would be missing after going from the basket back to a
   listing without a page load.
@@ -75,6 +75,13 @@ The extension never touches your basket or the checkout.
   `basket`/`trolley` in a container's class, id, `data-testid`, `data-auto` or
   `aria-label`. Only the path excludes a page, never the query string, so
   searching for "basket liners" still works.
+
+## Sorting
+
+Sorting sets the CSS `order` property and leaves the elements in place. Moving
+them breaks Tesco's own sorting: React moves only the tiles it thinks are out of
+place, counting from where it last put them, so the result is a mix of both
+orders. The cost is that the Tab key follows Tesco's order, not the sorted one.
 
 ## Performance
 
@@ -103,7 +110,7 @@ What was wrong:
 * **Reading a tile was quadratic too.** `textContent` on every element re-walks
   that element's subtree; a single pass over text nodes replaced it.
 * **The grid was re-sorted on every scan**, even with sorting off. It now
-  only moves tiles that are out of place.
+  only touches tiles that are out of place.
 * **Layout was thrashed** by resolving each tile's card with
   `getComputedStyle` and `getBoundingClientRect` between DOM writes. Resolved
   once per tile and cached.

@@ -5,7 +5,7 @@ name: Release
 # Auth is keyless: GitHub OIDC -> GCP Workload Identity Federation -> service account token.
 # Needs, in repo settings: environment `chrome-web-store` (required reviewer), and Actions
 # variables GCP_WIF_PROVIDER, CWS_SERVICE_ACCOUNT (a service account added to the CWS
-# publisher, trusted by the WIF provider for this repo), CWS_PUBLISHER_ID, CWS_ITEM_ID.
+# publisher; the WIF provider only accepts tokens from that environment), CWS_PUBLISHER_ID, CWS_ITEM_ID.
 on:
   release:
     types: [published] # pre-releases build and attach the zip, but are never sent to the store
@@ -14,24 +14,35 @@ on:
 permissions:
   contents: read
 
+# Actions are pinned to commits: a moved tag must not reach the store token.
 jobs:
-  # Runs third-party dev dependencies (tests), so it gets a read-only token that isn't left on disk.
-  build:
+  # Runs third-party dev dependencies, so nothing from this job is shipped.
+  test:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      zip: ${{ steps.package.outputs.zip }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm test
+
+  # Builds the zip from a clean checkout with nothing installed.
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      zip: ${{ steps.package.outputs.zip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
       - id: package
         shell: bash # pipefail: a version/tag mismatch fails here, not at upload
         env:
@@ -39,7 +50,7 @@ jobs:
         run: |
           zip="$(node scripts/package.mjs ${TAG:+"$TAG"} | tail -1)"
           echo "zip=$(basename "$zip")" >>"$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: extension
           path: dist/*.zip
@@ -53,7 +64,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: extension
           path: dist
@@ -71,19 +82,20 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: extension
           path: dist
       - id: gcp
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
           token_format: access_token
+          create_credentials_file: false
           access_token_scopes: https://www.googleapis.com/auth/chromewebstore
       - env:
           CWS_TOKEN: ${{ steps.gcp.outputs.access_token }}

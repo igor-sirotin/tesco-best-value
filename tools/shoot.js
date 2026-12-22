@@ -8,8 +8,8 @@
  * the saved DOM; its stylesheets and images still load, so what you see is
  * the real tile design with the extension's badges in place.
  */
-const path = require('node:path');
 const { chromium } = require('playwright');
+const { openSavedPage, addExtension } = require('./saved-page.js');
 
 const [, , pageArg, outArg, countArg] = process.argv;
 if (!pageArg || !outArg) {
@@ -27,14 +27,7 @@ const focusBest = process.argv[5] === 'best';
     deviceScaleFactor: 2
   });
 
-  await page.route('**/*', (route) => {
-    const url = route.request().url();
-    if (/\.js(\?|$)/i.test(url)) return route.abort();       // no Tesco JS
-    if (!url.startsWith('file:')) return route.abort();       // no network
-    return route.continue();
-  });
-
-  await page.goto('file://' + path.resolve(pageArg), { waitUntil: 'load' });
+  await openSavedPage(page, pageArg);
 
   // Without the chrome APIs the content script reads settings from
   // localStorage, so TBV_SETTINGS lets a shot exercise sorting or a forced
@@ -42,10 +35,7 @@ const focusBest = process.argv[5] === 'best';
   if (process.env.TBV_SETTINGS) {
     await page.evaluate((json) => localStorage.setItem('tbv', json), process.env.TBV_SETTINGS);
   }
-  await page.addStyleTag({ path: path.join(__dirname, '..', 'src', 'content.css') });
-  await page.addScriptTag({ path: path.join(__dirname, '..', 'src', 'settings.js') });
-  await page.addScriptTag({ path: path.join(__dirname, '..', 'src', 'parse.js') });
-  await page.addScriptTag({ path: path.join(__dirname, '..', 'src', 'content.js') });
+  await addExtension(page);
   await page.waitForTimeout(2200);
 
   const n = await page.locator('.tbv-tile').count();

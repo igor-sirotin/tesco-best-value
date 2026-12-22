@@ -143,7 +143,9 @@ async function open(html, url = 'https://www.tesco.com/shop/en-GB/search?query=d
   const doc = dom.window.document;
   return {
     dom, doc, win: dom.window,
-    titles: () => [...doc.querySelectorAll('#list-content > li h2')].map((h) => h.textContent),
+    // As shown: sorting sets the CSS order property and leaves the elements alone.
+    titles: () => [...doc.querySelectorAll('#list-content > li')]
+      .sort((a, b) => (a.style.order || 0) - (b.style.order || 0)).map((li) => li.querySelector('h2').textContent),
     badges: () => [...doc.querySelectorAll('#list-content > li')].map((li) => li.querySelector('.tbv-badge')?.textContent),
     async set(sel, value) {
       const el = doc.querySelector(sel);
@@ -273,7 +275,110 @@ test("Tesco's own re-sort while sorted is what comes back", async (t) => {
   const want = reversed.map((li) => li.querySelector('h2').textContent);
   reversed.forEach((li) => grid.append(li));
   await wait(450);
-  assert.notDeepStrictEqual(page.titles(), want, 'sorted again');
+  assert.match(page.titles()[0], /Tesco All-in-One/, 'still sorted');
   await page.set('.tbv-sort', false);
   assert.deepStrictEqual(page.titles(), want);
+});
+
+test('offers: conditions and savings that change what you pay', () => {
+  const got = (text, base) => { const o = promo(text, base); return o && [o.qty, o.itemPrice]; };
+  // The shelf price may have the saving in it already.
+  assert.deepStrictEqual(got('Save 25% Was £8.00 Now £6.00', 6), [1, 6]);
+  assert.strictEqual(got('Save 1/3 Was £9.00', 6), null);
+  // Conditions after the dash.
+  assert.deepStrictEqual(got('Save 25% Clubcard Price - When You Buy 6 Or More Selected Wines', 8), [6, 6]);
+  assert.strictEqual(got('Save £5 Clubcard Price - When You Spend £40 On Pampers', 12), null);
+  assert.strictEqual(got('Save 25% on any 75cl bottle', 8), null);
+  assert.deepStrictEqual(got('£3.00 off Clubcard Price', 10), [1, 7]);
+  assert.strictEqual(got('£10.00 Save £1 when you buy 2', 10), null);
+});
+
+test('counts: packs of packs, sheets and rounded unit prices', () => {
+  const count = (...a) => { const c = mk(...a).measures.count; return c && [c.size, c.label, c.strong]; };
+  assert.deepStrictEqual(count('Pampers Sensitive Baby Wipes 12 x 52 Pack', 10, '£0.02/each'), [624, 'wipe', true]);
+  assert.deepStrictEqual(count('Finish Dishwasher Tablets 2 x 40 Pack', 8, '£0.10/each'), [80, 'tablet', true]);
+  assert.deepStrictEqual(count('Nappies Size 4 x 44 Pack', 5), [44, 'nappy', true]);
+  assert.deepStrictEqual(count('Kleenex Balsam Tissues 72 Sheets 8 Pack', 10, '£1.25/each'), [576, 'sheet', true]);
+  assert.deepStrictEqual(count('Kleenex Ultra Soft 64 Pack', 1.6, '£2.50/100sht'), [64, 'sheet', true]);
+  assert.deepStrictEqual(count('Lavazza Coffee Pods 16 x 7.5g', 4), [16, 'pod', true]);
+  // £0.01 is anything from half a penny up, so 200 fits as well as 100.
+  assert.strictEqual(count('Cotton Buds 100% Cotton 200 Pack', 1, '£0.01/each')[0], 200);
+  assert.strictEqual(count('Tesco Cotton Buds', 1, '£0.00/each'), undefined);
+  assert.strictEqual(count('Dishwasher Tablets 999999 Tablets', 5), undefined);
+});
+
+test('a drink sold per each keeps its litres, a bin bag does not', () => {
+  close(mk('Monster Energy 12 x 500ml', 18, '£18.00/each').measures.volume.size, 6);
+  assert.strictEqual(mk('Bin Bags 70 Litre 10 Pack', 3.75, '£0.38/each').measures.volume, undefined);
+});
+
+test('a long title does not hang the page', () => {
+  const title = '1'.repeat(2500) + ' 1g'.repeat(800);
+  const t0 = performance.now();
+  T.parseSizeFromTitle(title);
+  assert.ok(performance.now() - t0 < 500);
+});
+
+test('an offer or unit price in a product name is ignored', async (t) => {
+  const page = await open(listing([
+    { title: 'Tesco Dishwasher Tablets 40 Pack', price: '£4.00' },
+    { title: 'Acme Dishwasher Tablets 50 Pack 2 for £1', price: '£30.00' },
+    { title: 'Acme Dishwasher Tablets 50 Pack Save 95%', price: '£30.00' },
+    { title: 'Acme Dishwasher Tablets 50 Pack £0.01/each', price: '£30.00' }
+  ]));
+  t.after(() => page.win.close());
+  const b = page.badges();
+  assert.match(b[0], /10p\/tablet.*BEST VALUE/);
+  b.slice(1).forEach((x) => assert.match(x, /^60p\/tablet/));
+});
+
+test('the unit price of a Clubcard price is not taken for the shelf one', async (t) => {
+  const page = await open(listing([
+    { title: '<span><span>Lager 330ml 12 Pack</span></span>', price: '£12.00', unit: '£3.03/litre', offers: [{ text: '£9.00 Clubcard Price', unit: '£2.27/litre' }] },
+    { title: 'Other Lager 10 x 440ml', price: '£11.00', unit: '£2.50/litre' }
+  ]).replace(/<div class="(rating|shelf)"[\s\S]*?<\/div>/g, ''));
+  t.after(() => page.win.close());
+  assert.match(page.badges()[0], /£2\.27\/litre.*3\.96 litres/);
+});
+
+test('an offer split over elements is read as a whole', async (t) => {
+  const page = await open(listing([
+    { title: 'Red Wine 75cl', price: '£8.00', offers: ['<span>Save 25%</span><span>when you buy 6</span>'] },
+    { title: 'White Wine 75cl', price: '£8.00', offers: ['<span>Save 25%</span><span>Clubcard Price</span>'] },
+    { title: 'Rose Wine 75cl', price: '£7.00' }
+  ]));
+  t.after(() => page.win.close());
+  assert.match(page.badges()[0], /buy 6 · £6\.00 ea/);
+  assert.match(page.badges()[1], /Clubcard · £6\.00 ea/);
+});
+
+test('with offers off, only shelf prices count', async (t) => {
+  const page = await open(listing([
+    { title: 'Red Wine 75cl', price: '£8.00', offers: ['Buy 6 or more Save 25%'] },
+    { title: 'White Wine 75cl', price: '£9.00', offers: ['Any 2 for £10'] },
+    { title: 'Rose Wine 75cl', price: '£7.00' }
+  ]));
+  t.after(() => page.win.close());
+  await page.set('.tbv-clubcard', false);
+  assert.match(page.badges()[2], /BEST VALUE/);
+  page.badges().forEach((b) => assert.doesNotMatch(b, /buy|ea \(was/));
+});
+
+test('sorting leaves the elements where Tesco put them', async (t) => {
+  const page = await open(listing(DISHWASHER));
+  t.after(() => page.win.close());
+  const before = [...page.doc.querySelector('#list-content').children];
+  await page.set('.tbv-sort', true);
+  assert.match(page.titles()[0], /Tesco All-in-One/);
+  assert.deepStrictEqual([...page.doc.querySelector('#list-content').children].map((e) => before.indexOf(e)), before.map((_, i) => i));
+});
+
+test('the panel counts only what was compared', async (t) => {
+  const page = await open(listing([
+    { title: 'Tesco Toilet Tissue 4 Rolls', price: '£2.25' },
+    { title: 'Tesco Toilet Tissue 9 Rolls', price: '£4.00' },
+    { title: 'Tesco 60 Flushable Toilet Tissue Spring Fresh', price: '80p' }
+  ]));
+  t.after(() => page.win.close());
+  assert.match(page.doc.querySelector('.tbv-status').textContent, /^2 compared per roll/);
 });

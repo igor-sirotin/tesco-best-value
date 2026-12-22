@@ -18,17 +18,25 @@
 
   var PRODUCT_ID_RE = /\/products?\/(\d+)/;
   var OFFER_KEYWORD_RE = /club\s*card|\bany\s*\d+\s*for\b|\b\d+\s*for\s*[£\d]|when you buy|buy\s*\d+\s*get|half price|\bsave\s*(?:£|\d+(?:\.\d+)?\s*(?:p\b|%|\/\s*\d))|\d\s*%\s*off|meal deal|multibuy/i;
+  var PRODUCT_LINK_SEL = 'a[href*="/products/"], a[href*="/product/"]';
+  // Something an offer gives you: money, a percentage, a fraction, N for M.
+  var AMOUNT_RE = /£\s*\d|\d\s*p\b|\d\s*%|\d\s*\/\s*\d|\d\s*for\s*\d|half price|\bget\b/i;
   var STATE_ATTR = 'data-tbv';
 
   /*
-   * Never badge the basket or the checkout. The manifest keeps the script off
-   * the checkout entirely. The basket and orders pages are checked here
-   * instead, so that badges still appear when you go from there back to a
-   * listing without a page load.
+   * Never badge the basket, the checkout or account pages. The manifest only
+   * decides this when a page loads. Tesco moves between pages without loading
+   * them, so the path is checked here too, and badges still appear when you go
+   * from the basket back to a listing.
    *
    * Matched on the path only - a search for "basket liners" must still work.
+   * The second half allows endings ("order-history") only right after the
+   * locale, so a "basket-liners" category is not caught.
    */
-  var EXCLUDED_PATH_RE = /\/(basket|trolley|checkout|order-confirmation|orders|payment)(\/|$)/i;
+  var EXCLUDED_PATH_RE = new RegExp(
+    '/(basket|trolley|checkout|orders?|payment|account|login)(/|$)' +
+    '|^/(shop|groceries)(/[a-z]{2}-[a-z]{2})?/' +
+    '(checkout|orders?|my-orders|payment|(my-)?account|login|sign-?in|register|slots?)([-/.]|$)', 'i');
 
   // Mini-basket drawers and "added to basket" panels sit on listing pages.
   var BASKET_CONTAINER_SEL = [
@@ -55,8 +63,7 @@
   var badgeCache = new WeakMap();      // tile -> { key, node }
   var tileSig = new WeakMap();         // tile -> { id, text, badge } after painting
   var lastProducts = [];
-  var lastOrder = null;                // { grid, children } as we left it, while sorting
-  var sorted = null;                   // { grid, original, left } while a grid is re-ordered
+  var sortedGrid = null;               // the grid whose tiles have our CSS order
   var active = false;                  // anything of ours on the page?
   var rescanTimer = null;
   var panel = null;
@@ -91,7 +98,10 @@
 
   // Writes one setting, so two tabs cannot overwrite each other's others.
   function saveSetting(key, value) {
-    settings[key] = value;
+    var next = Object.assign({}, settings);
+    next[key] = value;
+    settings = S.clean(next);
+    value = settings[key];
     try {
       var store = syncStorage();
       if (store) {
@@ -117,7 +127,7 @@
    * chain and dominates the scan on a busy page.
    */
   function findTiles() {
-    var anchors = document.querySelectorAll('a[href*="/products/"], a[href*="/product/"]');
+    var anchors = document.querySelectorAll(PRODUCT_LINK_SEL);
     var idsByEl = new Map();
     var found = [];
 
@@ -170,16 +180,20 @@
    *
    * Reading textContent off every element instead is quadratic in the tile:
    * each call re-walks that element's whole subtree.
+   *
+   * The product's name is left out. Marketplace sellers write it, and "2 for £1"
+   * in a name is not an offer.
    */
   function textBlocks(tile) {
     var map = new Map();
+    var isName = nameTest();
     var walker = document.createTreeWalker(tile, NodeFilter.SHOW_TEXT, null);
     var node;
     while ((node = walker.nextNode())) {
       var raw = node.nodeValue;
       if (!raw || !raw.trim()) continue;
       var el = node.parentElement;
-      if (!el || el.closest('.tbv-badge')) continue;   // never read our own badge
+      if (!el || el.closest('.tbv-badge') || isName(el)) continue;   // nor our own badge
       for (var lvl = 0; el && lvl < 4; lvl++) {
         var cur = map.get(el);
         map.set(el, cur === undefined ? raw : cur + ' ' + raw);
@@ -196,9 +210,25 @@
     return out;
   }
 
+  // Headings and product links, unless the link is wrapped around the price too.
+  function nameTest() {
+    var byLink = new Map();
+    return function (el) {
+      if (el.closest('h1, h2, h3, h4')) return true;
+      var link = el.closest(PRODUCT_LINK_SEL);
+      if (!link) return false;
+      if (!byLink.has(link)) {
+        byLink.set(link, !Array.prototype.some.call(link.querySelectorAll('*'), function (e) {
+          return !e.closest('.tbv-badge') && T.ONLY_MONEY_RE.test((e.textContent || '').trim());
+        }));
+      }
+      return byLink.get(link);
+    };
+  }
+
   function getTitle(tile) {
     var best = '';
-    var links = tile.querySelectorAll('a[href*="/products/"], a[href*="/product/"]');
+    var links = tile.querySelectorAll(PRODUCT_LINK_SEL);
     for (var i = 0; i < links.length; i++) {
       var t = (links[i].textContent || '').replace(/\s+/g, ' ').trim();
       if (t.length > best.length) best = t;
@@ -211,35 +241,39 @@
       var img = tile.querySelector('img[alt]');
       if (img) best = (img.getAttribute('alt') || '').trim() || best;
     }
-    return best;
+    return best.slice(0, 300);
+  }
+
+  /*
+   * The elements that hold one offer each. An offer can be split over siblings
+   * ("Save 25%" + "when you buy 6"), and part of it reads as a better offer than
+   * the whole, so take the largest element that has just the one. An element
+   * around the shelf price, or around two amounts, is more than an offer.
+   */
+  function offerBlocks(blocks, baseEl) {
+    var found = blocks.filter(function (b) {
+      return OFFER_KEYWORD_RE.test(b.text) && T.countLooseMoney(b.text) <= 2 &&
+        !(baseEl && b.el.contains(baseEl));
+    });
+    var single = found.filter(function (b) {
+      var inner = found.filter(function (c) {
+        return c !== b && b.el.contains(c.el) && AMOUNT_RE.test(c.text);
+      });
+      return !inner.some(function (x) {
+        return inner.some(function (y) { return !x.el.contains(y.el) && !y.el.contains(x.el); });
+      });
+    });
+    return single.filter(function (b) {
+      return !single.some(function (c) { return c !== b && c.el.contains(b.el); });
+    });
   }
 
   function extract(tile) {
     var blocks = textBlocks(tile);
     var title = getTitle(tile);
 
-    // Offer lines: anything that reads like a promotion.
-    var promoTexts = [];
-    var seenPromo = new Set();
-    blocks.forEach(function (b) {
-      if (!OFFER_KEYWORD_RE.test(b.text)) return;
-      if (T.countLooseMoney(b.text) > 2) return;          // too coarse a block to trust
-      var key = b.text.toLowerCase();
-      if (seenPromo.has(key)) return;
-      seenPromo.add(key);
-      promoTexts.push(b.text);
-    });
-    if (promoTexts.length > 8) promoTexts = promoTexts.slice(0, 8);
-
-    // Tesco's own unit price, e.g. "£5.67/litre".
-    var unitPriceText = null;
-    for (var i = 0; i < blocks.length; i++) {
-      if (OFFER_KEYWORD_RE.test(blocks[i].text)) continue;
-      if (T.parseUnitPrice(blocks[i].text)) { unitPriceText = blocks[i].text; break; }
-    }
-
     // The shelf price: the first standalone money value outside any offer.
-    var basePrice = null;
+    var basePrice = null, baseEl = null;
     for (var j = 0; j < blocks.length; j++) {
       var b2 = blocks[j];
       if (!T.ONLY_MONEY_RE.test(b2.text)) continue;
@@ -251,15 +285,28 @@
       // The offer parser picks that price up; it must not pose as the shelf price.
       if (ctx.length <= 120 && /club\s*card/.test(ctx) && b2.el.parentElement !== tile) continue;
       basePrice = T.parseMoney(b2.text);
-      if (basePrice !== null) break;
+      if (basePrice !== null) { baseEl = b2.el; break; }
     }
     if (basePrice === null) {
       for (var k = 0; k < blocks.length; k++) {
         if (OFFER_KEYWORD_RE.test(blocks[k].text)) continue;
         if (T.parseUnitPrice(blocks[k].text)) continue;
         var v = T.parseMoney(blocks[k].text);
-        if (v !== null) { basePrice = v; break; }
+        if (v !== null) { basePrice = v; baseEl = blocks[k].el; break; }
       }
+    }
+
+    var offers = offerBlocks(blocks, baseEl);
+    var promoTexts = Array.from(new Set(offers.map(function (b) { return b.text; }))).slice(0, 8);
+
+    // Tesco's own unit price, e.g. "£5.67/litre". A Clubcard price has one too,
+    // "(£4.50/litre)", which does not go with the shelf price.
+    var unitPriceText = null;
+    for (var i = 0; i < blocks.length; i++) {
+      var b1 = blocks[i];
+      if (OFFER_KEYWORD_RE.test(b1.text) || /^\(/.test(b1.text)) continue;
+      if (offers.some(function (o) { return o.el.contains(b1.el); })) continue;
+      if (T.parseUnitPrice(b1.text)) { unitPriceText = b1.text; break; }
     }
 
     return { title: title, basePrice: basePrice, unitPriceText: unitPriceText, promoTexts: promoTexts };
@@ -433,70 +480,49 @@
   }
 
   /*
-   * Put the grid in the order the settings ask for - and, crucially, do
-   * nothing at all when it is already in that order. Tesco's own order is
-   * remembered from the moment sorting starts, and put back when it stops.
+   * Sort with the CSS order property and leave the elements where they are.
+   * Tesco's React keeps track of where it put them, and moving them makes its
+   * own sorting and filtering come out scrambled. Undoing it is removing the
+   * property.
    */
   function applySort(products) {
-    var grid = gridOf(products);
-    if (sorted && (!settings.sort || sorted.grid !== grid)) restoreOrder();
-    if (!settings.sort || !grid) return;
-
-    var children = Array.from(grid.children);
-    if (!sorted) sorted = { grid: grid, original: children };
-    else sorted.original = tescoOrder(children);
+    var grid = settings.sort ? gridOf(products) : null;
+    // The order property does nothing in any other layout.
+    if (grid && !/grid|flex/.test(getComputedStyle(grid).display)) grid = null;
+    if (sortedGrid && sortedGrid !== grid) restoreOrder();
+    if (!grid) return;
+    sortedGrid = grid;
 
     // Ranked by value, then shown-but-not-compared, then no unit price. The
     // unit price alone would put a 1p wipe above every toilet roll.
     var tier = function (p) { return p.rank ? 0 : (p.unit ? 1 : 2); };
     var wanted = products
-      .filter(function (p) { return p.tileEl && p.tileEl.parentElement === grid; })
+      .filter(function (p) { return p.tileEl.parentElement === grid; })
       .sort(function (a, b) { return tier(a) - tier(b) || (a.rank || 0) - (b.rank || 0); })
       .map(function (p) { return p.tileEl; });
 
-    // Keep anything that is not a product tile where it already is.
+    // Anything that is not a product tile keeps its place. All negative, so
+    // tiles that load later stay at the end until they are read.
+    var children = Array.from(grid.children);
     var tiles = new Set(wanted);
-    var next = 0;
-    arrange(grid, children.map(function (el) { return tiles.has(el) ? wanted[next++] : el; }));
-    sorted.left = Array.from(grid.children);
-  }
-
-  /*
-   * Tesco's order for what is in the sorted grid now. If the tiles are not in
-   * the order we left them, Tesco has moved them (its own sort control), and
-   * the order we remembered is out of date.
-   */
-  function tescoOrder(children) {
-    var left = new Set(sorted.left), here = new Set(children);
-    var was = sorted.left.filter(function (el) { return here.has(el); });
-    var is = children.filter(function (el) { return left.has(el); });
-    var untouched = was.every(function (el, i) { return el === is[i]; });
-    return untouched ? mergeOrder(sorted.original, children) : children;
-  }
-
-  // The remembered order, minus what has gone, plus what has arrived since.
-  function mergeOrder(original, children) {
-    var here = new Set(children), known = new Set(original);
-    return original.filter(function (el) { return here.has(el); })
-      .concat(children.filter(function (el) { return !known.has(el); }));
+    var next = 0, moved = false;
+    children.map(function (el) { return tiles.has(el) ? wanted[next++] : el; })
+      .forEach(function (el, i) {
+        var order = String(i - children.length);
+        if (el.style.order === order) return;
+        el.style.order = order;
+        moved = true;
+      });
+    if (moved) stats.sorts++;
   }
 
   function restoreOrder() {
-    if (!sorted) return;
-    var grid = sorted.grid;
-    if (grid.isConnected) arrange(grid, tescoOrder(Array.from(grid.children)));
-    sorted = null;
-  }
-
-  // Moves only the children that are out of place.
-  function arrange(grid, target) {
-    var moved = false;
-    for (var i = 0; i < target.length; i++) {
-      if (grid.children[i] === target[i]) continue;
-      grid.insertBefore(target[i], grid.children[i]);
-      moved = true;
-    }
-    if (moved) stats.sorts++;
+    if (!sortedGrid) return;
+    Array.from(sortedGrid.children).forEach(function (el) {
+      el.style.removeProperty('order');
+      if (!el.getAttribute('style')) el.removeAttribute('style');
+    });
+    sortedGrid = null;
   }
 
   // ------------------------------------------------------------- panel ----
@@ -565,8 +591,8 @@
     p.querySelector('.tbv-top').value = settings.highlightTop;
     syncCollapsed();
 
-    var comparable = products.filter(function (x) { return x.unit; }).length;
-    var skipped = products.length - comparable;
+    var comparable = products.filter(function (x) { return x.rank; }).length;
+    var skipped = products.filter(function (x) { return !x.unit; }).length;
     var status = p.querySelector('.tbv-status');
     status.replaceChildren();
     if (basis) {
@@ -600,12 +626,6 @@
       if (!rec.badge || !rec.badge.isConnected) return false;
       if (rec.text !== tiles[i].el.textContent) return false;
     }
-    // Tesco put the tiles back in its own order.
-    if (lastOrder) {
-      var now = lastOrder.grid.children;
-      if (now.length !== lastOrder.children.length) return false;
-      for (var j = 0; j < now.length; j++) if (now[j] !== lastOrder.children[j]) return false;
-    }
     return true;
   }
 
@@ -618,7 +638,6 @@
         badge: cached ? cached.node : null
       });
     }
-    lastOrder = sorted ? { grid: sorted.grid, children: Array.from(sorted.grid.children) } : null;
   }
 
   // Our own DOM writes, hidden from the observer so they never wake us up.
@@ -640,7 +659,6 @@
       if (panel) { panel.remove(); panel = null; }
     });
     lastProducts = [];
-    lastOrder = null;
   }
 
   function scan(force) {
