@@ -72,4 +72,4 @@ const PAPER = [
   { title: 'Tesco Luxury Soft Flushable Moist Toilet Tissues - Coconut Oil 60 Pack', price: '£0.80', unit: '£1.33/100sht' }
 ];
 
-module.exports = { listing, DISHWASHER, PAPER };
+module.exports = { listing, tile, DISHWASHER, PAPER };

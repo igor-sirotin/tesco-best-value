@@ -13,6 +13,7 @@ First public release, renamed from "Tesco Best Value" to "Best Value for Tesco".
 - "2 for £20 or 3 for £29 or 4 for £38" was ignored; now the cheapest per item counts.
 - The pack size is checked against Tesco's own unit price, which fixes "330ml 12 Pack",
   "Bin Bags 70 Litre 10 Pack" and "26 Easy Fit Nappy Pants Size 9".
+- The "More from Marketplace" carousel could be taken for the results, which left the real ones unranked.
 - Offers with a condition after a dash, a "was" and "now" price, or split over several elements were misread.
 - The unit price next to a Clubcard price could be taken for the shelf one.
 - Packs of packs ("12 x 52 Pack", "72 Sheets 8 Pack") were counted as one pack.

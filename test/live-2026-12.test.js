@@ -9,7 +9,7 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const T = require('../src/parse.js');
 const S = require('../src/settings.js');
-const { listing, DISHWASHER, PAPER } = require('./listing.js');
+const { listing, tile, DISHWASHER, PAPER } = require('./listing.js');
 
 const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 const mk = (title, basePrice, unitPriceText, promoTexts = []) =>
@@ -381,4 +381,27 @@ test('the panel counts only what was compared', async (t) => {
   ]));
   t.after(() => page.win.close());
   assert.match(page.doc.querySelector('.tbv-status').textContent, /^2 compared per roll/);
+});
+
+test('a carousel bigger than the results does not take their place', async (t) => {
+  const rolls = [
+    { title: 'Tesco Luxury Soft White Toilet Tissue 6 Long Rolls', price: '£3.25', unit: '£0.16/100sht' },
+    { title: 'Springforce Toilet Tissue 8 White Longer Rolls', price: '£2.52', unit: '£0.10/100sht' },
+    { title: 'Tesco Luxury Soft White Toilet Tissue 16 Long Rolls', price: '£8.00', unit: '£0.15/100sht' }
+  ];
+  const market = [16, 18, 36, 12, 60].map((n, i) => ({ title: `Marketplace Toilet Roll ${n} Rolls`, price: `£${9 + i}.00` }));
+  const cells = (rows, from) => rows.map((r, i) => tile({ id: from + i, ...r }).replace(/<(\/?)li\b/g, '<$1div')).join('');
+  // As served: the carousel is a cell of the results. And, below them, one that is not.
+  const inside = listing(rolls).replace('</ul>', `<li id="mp-visibility-widget"><h2>More from Marketplace</h2><div><div>${cells(market, 400000000)}</div></div></li></ul>`);
+  const below = listing(rolls).replace('</ul>', `</ul><div id="content-carousel"><div>${cells(market, 400000000)}</div></div>`);
+  for (const html of [inside, below]) {
+    const page = await open(html);
+    t.after(() => page.win.close());
+    const own = () => [...page.doc.querySelectorAll('#list-content > li[data-testid]')];
+    assert.match(page.doc.querySelector('.tbv-status').textContent, /^3 compared per 100 sheets|^3 compared per sheet/);
+    assert.match(own()[1].querySelector('.tbv-badge').textContent, /BEST VALUE/);
+    assert.strictEqual(page.doc.querySelectorAll('.tbv-best').length, 1);
+    await page.set('.tbv-sort', true);
+    assert.match(own().sort((a, b) => a.style.order - b.style.order)[0].textContent, /Springforce/);
+  }
 });

@@ -47,6 +47,8 @@
     '[aria-label*="basket" i]', '[aria-label*="trolley" i]'
   ].join(',');
 
+  var CAROUSEL_SEL = '[id*="carousel" i], [data-testid*="carousel" i], [aria-roledescription="carousel" i]';
+
   function onExcludedPage() {
     try { return EXCLUDED_PATH_RE.test(location.pathname); } catch (e) { return false; }
   }
@@ -474,8 +476,19 @@
       if (!parent) return;
       counts.set(parent, (counts.get(parent) || 0) + 1);
     });
+    /*
+     * The most products, but not a carousel: "More from Marketplace" sits in a
+     * cell of the results and can hold more products than they do.
+     */
+    var lists = Array.from(counts.keys());
+    var results = lists.filter(function (el) {
+      return !el.closest(CAROUSEL_SEL) &&
+        !lists.some(function (o) { return o !== el && counts.get(o) >= 2 && o.contains(el); });
+    });
     var best = null, bestN = 0;
-    counts.forEach(function (n, el) { if (n > bestN) { bestN = n; best = el; } });
+    (results.length ? results : lists).forEach(function (el) {
+      if (counts.get(el) > bestN) { bestN = counts.get(el); best = el; }
+    });
     return bestN >= 2 ? best : null;
   }
 
