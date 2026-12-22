@@ -9,6 +9,7 @@
  */
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { openSavedPage, addExtension } = require('./saved-page.js');
 
 const pageArg = process.argv[2];
 const watchFor = parseFloat(process.argv[3] || '6') * 1000;
@@ -17,22 +18,14 @@ if (!pageArg) { console.error('usage: node tools/bench.js <page.html> [seconds]'
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1360, height: 1200 } });
-  await page.route('**/*', (r) => {
-    const u = r.request().url();
-    if (/\.js(\?|$)/i.test(u)) return r.abort();
-    if (!u.startsWith('file:')) return r.abort();
-    return r.continue();
-  });
-  await page.goto('file://' + path.resolve(pageArg), { waitUntil: 'load' });
+  await openSavedPage(page, pageArg);
 
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
   const before = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
 
   const t0 = Date.now();
-  await page.addStyleTag({ path: path.join(__dirname, '..', 'src', 'content.css') });
-  await page.addScriptTag({ path: path.join(__dirname, '..', 'src', 'parse.js') });
-  await page.addScriptTag({ path: path.join(__dirname, '..', 'src', 'content.js') });
+  await addExtension(page);
 
   await page.waitForFunction(() => globalThis.TBV_STATS && globalThis.TBV_STATS.scans > 0, null, { timeout: 20000 });
   const firstScanAt = Date.now() - t0;

@@ -24,6 +24,11 @@ function tiles(dom) {
   return Array.from(dom.window.document.querySelectorAll('li.product-list--list-item'));
 }
 
+// Sorting uses the CSS order property, so this is the order on screen.
+function shown(dom) {
+  return tiles(dom).sort((a, b) => (a.style.order || 0) - (b.style.order || 0));
+}
+
 function titleOf(li) {
   return li.querySelector('h3 a').textContent.trim();
 }
@@ -120,12 +125,12 @@ test('sorting re-orders the grid by value and restores it', async (t) => {
   sortToggle.dispatchEvent(new dom.window.Event('change'));
   await wait(200);
 
-  const sorted = tiles(dom).map(titleOf);
+  const sorted = shown(dom).map(titleOf);
   assert.match(sorted[0], /Tesco Dishwasher Tablets All In 1 Lemon 40 Pack/);
   assert.notDeepStrictEqual(sorted, originalOrder);
 
   // Values must be non-decreasing down the grid.
-  const values = tiles(dom).map((li) => parseFloat(badgeOf(li).match(/([\d.]+)p\/tablet/)[1]));
+  const values = shown(dom).map((li) => parseFloat(badgeOf(li).match(/([\d.]+)p\/tablet/)[1]));
   for (let i = 1; i < values.length; i++) {
     assert.ok(values[i] >= values[i - 1], `sorted ascending: ${values}`);
   }
@@ -133,7 +138,8 @@ test('sorting re-orders the grid by value and restores it', async (t) => {
   sortToggle.checked = false;
   sortToggle.dispatchEvent(new dom.window.Event('change'));
   await wait(200);
-  assert.deepStrictEqual(tiles(dom).map(titleOf), originalOrder, 'original order restored');
+  assert.deepStrictEqual(shown(dom).map(titleOf), originalOrder, 'original order restored');
+  assert.ok(tiles(dom).every((li) => !li.hasAttribute('style')), 'nothing left on the tiles');
 });
 
 test('the panel reports what it compared', async (t) => {
@@ -150,7 +156,7 @@ test('the panel reports what it compared', async (t) => {
  * ------------------------------------------------------------------------ */
 
 const fs = require('node:fs');
-const SRC = ['parse.js', 'content.js']
+const SRC = ['settings.js', 'parse.js', 'content.js']
   .map((f) => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'));
 
 async function runOn(bodyHtml, url) {
@@ -310,7 +316,11 @@ test('basket and checkout pages get nothing at all', async (t) => {
   for (const url of [
     'https://www.tesco.com/groceries/en-GB/basket',
     'https://www.tesco.com/groceries/en-GB/checkout/delivery',
-    'https://www.tesco.com/groceries/en-GB/orders/12345'
+    'https://www.tesco.com/groceries/en-GB/orders/12345',
+    'https://www.tesco.com/shop/en-GB/checkout-confirmation',
+    'https://www.tesco.com/shop/en-GB/order-history',
+    'https://www.tesco.com/shop/en-GB/my-account',
+    'https://www.tesco.com/shop/login'
   ]) {
     const dom = await runOn(`<main>${GRID}</main>`, url);
     assert.strictEqual(dom.window.document.querySelectorAll('.tbv-badge').length, 0, `no badges on ${url}`);
@@ -321,10 +331,14 @@ test('basket and checkout pages get nothing at all', async (t) => {
 
 test('a search for basket liners still works', async (t) => {
   // The path is what excludes a page, not the query string.
-  const dom = await runOn(`<main>${GRID}</main>`,
-    'https://www.tesco.com/groceries/en-GB/search?query=basket%20liners');
-  t.after(() => dom.window.close());
-  assert.strictEqual(dom.window.document.querySelectorAll('.tbv-badge').length, 2);
+  for (const url of [
+    'https://www.tesco.com/groceries/en-GB/search?query=basket%20liners',
+    'https://www.tesco.com/shop/en-GB/browse/home/basket-liners'
+  ]) {
+    const dom = await runOn(`<main>${GRID}</main>`, url);
+    t.after(() => dom.window.close());
+    assert.strictEqual(dom.window.document.querySelectorAll('.tbv-badge').length, 2, url);
+  }
 });
 
 test('the page settles instead of rescanning itself forever', async (t) => {

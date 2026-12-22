@@ -36,12 +36,12 @@
 }
 
 .tbv-badge-best {
-  background: #00a862;
+  background: #007a47;
   color: #fff;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .06), 0 2px 6px rgba(0, 168, 98, .3);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .06), 0 2px 6px rgba(0, 122, 71, .3);
 }
 .tbv-badge-good { background: #e3f6ec; color: #05603a; box-shadow: inset 0 0 0 1px rgba(5, 96, 58, .14); }
-.tbv-badge-unknown { background: #f4f5f6; color: #6f7780; font-weight: 500; }
+.tbv-badge-unknown { background: #f4f5f6; color: #5f6770; font-weight: 500; }
 
 .tbv-badge .tbv-value {
   font-size: 16px;
@@ -72,7 +72,7 @@
   font-size: 10.5px;
   font-weight: 500;
   line-height: 1.35;
-  opacity: .8;
+  opacity: .9;
 }
 
 /* ----------------------------------------------------------- the panel -- */
@@ -81,7 +81,10 @@
   position: fixed;
   right: 16px;
   bottom: 16px;
-  z-index: 2147483000;
+  /* Over the products, under Tesco's header layer (10). That holds the cookie
+     banner and the menus, whose buttons must stay reachable. */
+  z-index: 9;
+  color-scheme: light;
   width: 250px;
   border-radius: 10px;
   background: #fff;
@@ -109,6 +112,7 @@
   font-size: 15px;
   line-height: 19px;
 }
+.tbv-collapse:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 .tbv-collapse:hover { background: rgba(255, 255, 255, .18); }
 .tbv-panel.tbv-collapsed .tbv-panel-body { display: none; }
 
@@ -141,7 +145,7 @@
   border-top: 1px solid #e6eaef;
   font-size: 12px;
 }
-.tbv-status .tbv-muted { color: #767676; }
+.tbv-status .tbv-muted { color: #666; }
 
 .tbv-rescan {
   all: unset;
@@ -158,3 +162,4 @@
   font-weight: 600;
 }
 .tbv-rescan:hover { background: #00427f; }
+.tbv-rescan:focus-visible { outline: 2px solid #00539f; outline-offset: 2px; }

@@ -45,4 +45,4 @@ rewrite markup on the way out — the console snippet is cleaner.
 These files are a snapshot of a page as you saw it, so they can contain your
 basket contents, your name in the header, delivery slot details and session
 tokens in inline JSON. Skim before committing anything, or keep captures out
-of git — `fixtures/*.html` is gitignored by default for that reason.
+of git: everything here except this file is gitignored for that reason.

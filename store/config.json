@@ -1,0 +1,8 @@
+{
+  "name": "Best Value for Tesco",
+  "tagline": "The real price per kg, litre, tablet or sheet",
+  "screenshots": [
+    { "image": "docs/listing.png", "caption": "The real unit price on every product, offers included" },
+    { "image": "docs/popup.png", "caption": "Choose what to compare by and which offers count" }
+  ]
+}

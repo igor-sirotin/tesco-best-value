@@ -13,21 +13,30 @@
   'use strict';
 
   var T = globalThis.TBV;
-  if (!T) return;
+  var S = globalThis.TBV_SETTINGS;
+  if (!T || !S) return;
 
   var PRODUCT_ID_RE = /\/products?\/(\d+)/;
-  var OFFER_KEYWORD_RE = /club\s*card|\bany\s*\d+\s*for\b|\b\d+\s*for\s*[£\d]|when you buy|buy\s*\d+\s*get|half price|\bsave\s*(?:£|\d+p)|meal deal|multibuy/i;
+  var OFFER_KEYWORD_RE = /club\s*card|\bany\s*\d+\s*for\b|\b\d+\s*for\s*[£\d]|when you buy|buy\s*\d+\s*get|half price|\bsave\s*(?:£|\d+(?:\.\d+)?\s*(?:p\b|%|\/\s*\d))|\d\s*%\s*off|meal deal|multibuy/i;
+  var PRODUCT_LINK_SEL = 'a[href*="/products/"], a[href*="/product/"]';
+  // Something an offer gives you: money, a percentage, a fraction, N for M.
+  var AMOUNT_RE = /£\s*\d|\d\s*p\b|\d\s*%|\d\s*\/\s*\d|\d\s*for\s*\d|half price|\bget\b/i;
   var STATE_ATTR = 'data-tbv';
 
   /*
-   * Never badge the basket or the checkout. The manifest already keeps the
-   * script off those URLs, but Tesco is a single-page app: navigating to the
-   * basket does not reload the page, so the script that started life on a
-   * listing page is still running. Hence the runtime check too.
+   * Never badge the basket, the checkout or account pages. The manifest only
+   * decides this when a page loads. Tesco moves between pages without loading
+   * them, so the path is checked here too, and badges still appear when you go
+   * from the basket back to a listing.
    *
    * Matched on the path only - a search for "basket liners" must still work.
+   * The second half allows endings ("order-history") only right after the
+   * locale, so a "basket-liners" category is not caught.
    */
-  var EXCLUDED_PATH_RE = /\/(basket|trolley|checkout|order-confirmation|orders|payment)(\/|$)/i;
+  var EXCLUDED_PATH_RE = new RegExp(
+    '/(basket|trolley|checkout|orders?|payment|account|login)(/|$)' +
+    '|^/(shop|groceries)(/[a-z]{2}-[a-z]{2})?/' +
+    '(checkout|orders?|my-orders|payment|(my-)?account|login|sign-?in|register|slots?)([-/.]|$)', 'i');
 
   // Mini-basket drawers and "added to basket" panels sit on listing pages.
   var BASKET_CONTAINER_SEL = [
@@ -38,53 +47,74 @@
     '[aria-label*="basket" i]', '[aria-label*="trolley" i]'
   ].join(',');
 
+  var CAROUSEL_SEL = '[id*="carousel" i], [data-testid*="carousel" i], [aria-roledescription="carousel" i]';
+
   function onExcludedPage() {
     try { return EXCLUDED_PATH_RE.test(location.pathname); } catch (e) { return false; }
   }
-
-  var DEFAULTS = {
-    enabled: true,
-    clubcard: true,
-    basis: 'auto',        // auto | count | mass | volume
-    sort: false,
-    highlightTop: 3,
-    debug: false
-  };
 
   // Cheap always-on counters so a slow page can be diagnosed in the console
   // via TBV_STATS rather than guessed at.
   var stats = { scans: 0, skipped: 0, tiles: 0, totalMs: 0, lastMs: 0, maxMs: 0, mutations: 0, sorts: 0 };
   globalThis.TBV_STATS = stats;
 
-  var settings = Object.assign({}, DEFAULTS);
+  var settings = S.clean();
   var observer = null;
   var writing = false;                 // true while we are mutating the DOM
   var cardCache = new WeakMap();       // tile -> the element that draws the card
-  var badgeCache = new WeakMap();      // tile -> { html, node }
-  var tileSig = new WeakMap();         // tile -> { id, len, badge } after painting
+  var badgeCache = new WeakMap();      // tile -> { key, node }
+  var tileSig = new WeakMap();         // tile -> { id, text, badge } after painting
   var lastProducts = [];
-  var lastBasis = null;
-  var gridOrder = new WeakMap();   // grid element -> original child order
+  var sortedGrid = null;               // the grid whose tiles have our CSS order
+  var active = false;                  // anything of ours on the page?
   var rescanTimer = null;
   var panel = null;
 
   // ------------------------------------------------------------- storage --
 
-  function loadSettings(cb) {
-    try {
-      chrome.storage.sync.get(DEFAULTS, function (stored) {
-        if (!chrome.runtime.lastError && stored) Object.assign(settings, stored);
-        cb();
-      });
-    } catch (e) {
-      try { Object.assign(settings, JSON.parse(localStorage.getItem('tbv') || '{}')); } catch (e2) {}
-      cb();
-    }
+  /*
+   * The demo pages and tools/ load this script from disk, without the extension
+   * APIs; only there do settings live in localStorage. On tesco.com that would
+   * be the site's own storage, so it is never read or written.
+   */
+  var isDemo = location.protocol === 'file:';
+
+  function syncStorage() {
+    try { return chrome.storage.sync || null; } catch (e) { return null; }
   }
 
-  function saveSettings() {
-    try { chrome.storage.sync.set(settings); }
-    catch (e) { try { localStorage.setItem('tbv', JSON.stringify(settings)); } catch (e2) {} }
+  function loadSettings(cb) {
+    var store = syncStorage();
+    if (store) {
+      store.get(S.DEFAULTS, function (stored) {
+        settings = S.clean(chrome.runtime.lastError ? null : stored);
+        cb();
+      });
+      return;
+    }
+    if (isDemo) {
+      try { settings = S.clean(JSON.parse(localStorage.getItem('tbv'))); } catch (e) {}
+    }
+    cb();
+  }
+
+  // Writes one setting, so two tabs cannot overwrite each other's others.
+  function saveSetting(key, value) {
+    var next = Object.assign({}, settings);
+    next[key] = value;
+    settings = S.clean(next);
+    value = settings[key];
+    try {
+      var store = syncStorage();
+      if (store) {
+        var change = {};
+        change[key] = value;
+        // Reading lastError stops Chrome logging a failed write as unchecked.
+        store.set(change, function () { void chrome.runtime.lastError; });
+      } else if (isDemo) {
+        localStorage.setItem('tbv', JSON.stringify(settings));
+      }
+    } catch (e) {}      // the extension was updated under an open tab
   }
 
   // ------------------------------------------------------- tile discovery --
@@ -99,7 +129,7 @@
    * chain and dominates the scan on a busy page.
    */
   function findTiles() {
-    var anchors = document.querySelectorAll('a[href*="/products/"], a[href*="/product/"]');
+    var anchors = document.querySelectorAll(PRODUCT_LINK_SEL);
     var idsByEl = new Map();
     var found = [];
 
@@ -152,16 +182,20 @@
    *
    * Reading textContent off every element instead is quadratic in the tile:
    * each call re-walks that element's whole subtree.
+   *
+   * The product's name is left out. Marketplace sellers write it, and "2 for £1"
+   * in a name is not an offer.
    */
   function textBlocks(tile) {
     var map = new Map();
+    var isName = nameTest();
     var walker = document.createTreeWalker(tile, NodeFilter.SHOW_TEXT, null);
     var node;
     while ((node = walker.nextNode())) {
       var raw = node.nodeValue;
       if (!raw || !raw.trim()) continue;
       var el = node.parentElement;
-      if (!el || el.closest('.tbv-badge')) continue;   // never read our own badge
+      if (!el || el.closest('.tbv-badge') || isName(el)) continue;   // nor our own badge
       for (var lvl = 0; el && lvl < 4; lvl++) {
         var cur = map.get(el);
         map.set(el, cur === undefined ? raw : cur + ' ' + raw);
@@ -178,9 +212,25 @@
     return out;
   }
 
+  // Headings and product links, unless the link is wrapped around the price too.
+  function nameTest() {
+    var byLink = new Map();
+    return function (el) {
+      if (el.closest('h1, h2, h3, h4')) return true;
+      var link = el.closest(PRODUCT_LINK_SEL);
+      if (!link) return false;
+      if (!byLink.has(link)) {
+        byLink.set(link, !Array.prototype.some.call(link.querySelectorAll('*'), function (e) {
+          return !e.closest('.tbv-badge') && T.ONLY_MONEY_RE.test((e.textContent || '').trim());
+        }));
+      }
+      return byLink.get(link);
+    };
+  }
+
   function getTitle(tile) {
     var best = '';
-    var links = tile.querySelectorAll('a[href*="/products/"], a[href*="/product/"]');
+    var links = tile.querySelectorAll(PRODUCT_LINK_SEL);
     for (var i = 0; i < links.length; i++) {
       var t = (links[i].textContent || '').replace(/\s+/g, ' ').trim();
       if (t.length > best.length) best = t;
@@ -193,40 +243,39 @@
       var img = tile.querySelector('img[alt]');
       if (img) best = (img.getAttribute('alt') || '').trim() || best;
     }
-    return best;
+    return best.slice(0, 300);
   }
 
-  function countMoney(text) {
-    var m = text.match(new RegExp(T.MONEY_SRC, 'gi'));
-    return m ? m.length : 0;
+  /*
+   * The elements that hold one offer each. An offer can be split over siblings
+   * ("Save 25%" + "when you buy 6"), and part of it reads as a better offer than
+   * the whole, so take the largest element that has just the one. An element
+   * around the shelf price, or around two amounts, is more than an offer.
+   */
+  function offerBlocks(blocks, baseEl) {
+    var found = blocks.filter(function (b) {
+      return OFFER_KEYWORD_RE.test(b.text) && T.countLooseMoney(b.text) <= 2 &&
+        !(baseEl && b.el.contains(baseEl));
+    });
+    var single = found.filter(function (b) {
+      var inner = found.filter(function (c) {
+        return c !== b && b.el.contains(c.el) && AMOUNT_RE.test(c.text);
+      });
+      return !inner.some(function (x) {
+        return inner.some(function (y) { return !x.el.contains(y.el) && !y.el.contains(x.el); });
+      });
+    });
+    return single.filter(function (b) {
+      return !single.some(function (c) { return c !== b && c.el.contains(b.el); });
+    });
   }
 
   function extract(tile) {
     var blocks = textBlocks(tile);
     var title = getTitle(tile);
 
-    // Offer lines: anything that reads like a promotion.
-    var promoTexts = [];
-    var seenPromo = new Set();
-    blocks.forEach(function (b) {
-      if (!OFFER_KEYWORD_RE.test(b.text)) return;
-      if (countMoney(b.text) > 2) return;          // too coarse a block to trust
-      var key = b.text.toLowerCase();
-      if (seenPromo.has(key)) return;
-      seenPromo.add(key);
-      promoTexts.push(b.text);
-    });
-    if (promoTexts.length > 8) promoTexts = promoTexts.slice(0, 8);
-
-    // Tesco's own unit price, e.g. "£5.67/litre".
-    var unitPriceText = null;
-    for (var i = 0; i < blocks.length; i++) {
-      if (OFFER_KEYWORD_RE.test(blocks[i].text)) continue;
-      if (T.parseUnitPrice(blocks[i].text)) { unitPriceText = blocks[i].text; break; }
-    }
-
     // The shelf price: the first standalone money value outside any offer.
-    var basePrice = null;
+    var basePrice = null, baseEl = null;
     for (var j = 0; j < blocks.length; j++) {
       var b2 = blocks[j];
       if (!T.ONLY_MONEY_RE.test(b2.text)) continue;
@@ -238,15 +287,28 @@
       // The offer parser picks that price up; it must not pose as the shelf price.
       if (ctx.length <= 120 && /club\s*card/.test(ctx) && b2.el.parentElement !== tile) continue;
       basePrice = T.parseMoney(b2.text);
-      if (basePrice !== null) break;
+      if (basePrice !== null) { baseEl = b2.el; break; }
     }
     if (basePrice === null) {
       for (var k = 0; k < blocks.length; k++) {
         if (OFFER_KEYWORD_RE.test(blocks[k].text)) continue;
         if (T.parseUnitPrice(blocks[k].text)) continue;
         var v = T.parseMoney(blocks[k].text);
-        if (v !== null) { basePrice = v; break; }
+        if (v !== null) { basePrice = v; baseEl = blocks[k].el; break; }
       }
+    }
+
+    var offers = offerBlocks(blocks, baseEl);
+    var promoTexts = Array.from(new Set(offers.map(function (b) { return b.text; }))).slice(0, 8);
+
+    // Tesco's own unit price, e.g. "£5.67/litre". A Clubcard price has one too,
+    // "(£4.50/litre)", which does not go with the shelf price.
+    var unitPriceText = null;
+    for (var i = 0; i < blocks.length; i++) {
+      var b1 = blocks[i];
+      if (OFFER_KEYWORD_RE.test(b1.text) || /^\(/.test(b1.text)) continue;
+      if (offers.some(function (o) { return o.el.contains(b1.el); })) continue;
+      if (T.parseUnitPrice(b1.text)) { unitPriceText = b1.text; break; }
     }
 
     return { title: title, basePrice: basePrice, unitPriceText: unitPriceText, promoTexts: promoTexts };
@@ -308,29 +370,25 @@
     });
   }
 
-  // Returns the badge's class list and inner HTML, so paint() can tell whether
-  // anything actually changed before touching the DOM.
-  function badgeMarkup(product) {
+  /*
+   * What the badge says, as [class, text] pairs. paint() compares this with
+   * what is on screen before touching the DOM, and builds it with textContent:
+   * nothing read off the page is ever parsed as HTML.
+   */
+  function badgeContent(product) {
     if (!product.unit) {
-      return {
-        cls: 'tbv-badge tbv-badge-unknown',
-        html: '<span class="tbv-value">no unit data</span>'
-      };
+      return { cls: 'tbv-badge tbv-badge-unknown', parts: [['tbv-value', 'no unit data']] };
     }
 
-    var classes = ['tbv-badge'];
     var rank = product.rank;
-    var cls = rank === 1 ? 'tbv-badge-best'
-      : (rank && rank <= settings.highlightTop ? 'tbv-badge-good' : '');
-    if (cls) classes.push(cls);
+    var cls = 'tbv-badge';
+    if (rank === 1) cls += ' tbv-badge-best';
+    else if (rank && rank <= settings.highlightTop) cls += ' tbv-badge-good';
 
-    var parts = [];
-    parts.push('<span class="tbv-value">' + T.formatUnitPrice(product.unit) + '</span>');
-
-    if (rank === 1) {
-      parts.push('<span class="tbv-tag">BEST VALUE</span>');
-    } else if (rank && product.pctWorse !== null) {
-      parts.push('<span class="tbv-tag tbv-delta">+' + product.pctWorse.toFixed(0) + '%</span>');
+    var parts = [['tbv-value', T.formatUnitPrice(product.unit)]];
+    if (rank === 1) parts.push(['tbv-tag', 'BEST VALUE']);
+    else if (rank && product.pctWorse !== null) {
+      parts.push(['tbv-tag tbv-delta', '+' + product.pctWorse.toFixed(0) + '%']);
     }
 
     var notes = [];
@@ -340,18 +398,19 @@
         product.effectivePrice < product.basePrice - 1e-9) {
       notes.push(T.formatMoney(product.effectivePrice) + ' ea (was ' + T.formatMoney(product.basePrice) + ')');
     }
-    if (product.unit.source === 'title') {
-      notes.push(trimNum(product.unit.size) + ' ' + product.unit.label + (product.unit.size > 1 ? 's' : ''));
-    }
+    if (product.unit.source === 'title') notes.push(T.formatSize(product.unit.size, product.unit.label));
     if (product.offGrid) notes.push('not in these results');
     else if (product.unranked) notes.push('not compared here');
-    if (notes.length) parts.push('<span class="tbv-note">' + notes.join(' · ') + '</span>');
+    if (notes.length) parts.push(['tbv-note', notes.join(' · ')]);
 
-    return { cls: classes.join(' '), html: parts.join('') };
+    return { cls: cls, parts: parts };
   }
 
-  function trimNum(n) {
-    return (Math.round(n * 1000) / 1000).toString();
+  function span(cls, text) {
+    var el = document.createElement('span');
+    el.className = cls;
+    el.textContent = text;
+    return el;
   }
 
   function rankClass(p) {
@@ -377,20 +436,21 @@
       var card = p.cardEl;
       if (!tile || !card || !tile.isConnected) return;
 
-      var markup = badgeMarkup(p);
+      var content = badgeContent(p);
+      var key = JSON.stringify(content);
       var cached = badgeCache.get(tile);
 
-      if (cached && cached.node.isConnected && cached.html === markup.html &&
+      if (cached && cached.node.isConnected && cached.key === key &&
           cached.node.parentElement === card) {
         // Nothing about this tile changed; leave its DOM alone entirely.
       } else {
         var node = (cached && cached.node.isConnected) ? cached.node : document.createElement('div');
-        node.className = markup.cls;
-        node.innerHTML = markup.html;
+        node.className = content.cls;
+        node.replaceChildren.apply(node, content.parts.map(function (c) { return span(c[0], c[1]); }));
         if (node.parentElement !== card || card.firstChild !== node) {
           card.insertBefore(node, card.firstChild);
         }
-        badgeCache.set(tile, { html: markup.html, node: node });
+        badgeCache.set(tile, { key: key, node: node });
       }
 
       if (!tile.hasAttribute(STATE_ATTR)) {
@@ -416,56 +476,66 @@
       if (!parent) return;
       counts.set(parent, (counts.get(parent) || 0) + 1);
     });
+    /*
+     * The most products, but not a carousel: "More from Marketplace" sits in a
+     * cell of the results and can hold more products than they do.
+     */
+    var lists = Array.from(counts.keys());
+    var results = lists.filter(function (el) {
+      return !el.closest(CAROUSEL_SEL) &&
+        !lists.some(function (o) { return o !== el && counts.get(o) >= 2 && o.contains(el); });
+    });
     var best = null, bestN = 0;
-    counts.forEach(function (n, el) { if (n > bestN) { bestN = n; best = el; } });
+    (results.length ? results : lists).forEach(function (el) {
+      if (counts.get(el) > bestN) { bestN = counts.get(el); best = el; }
+    });
     return bestN >= 2 ? best : null;
   }
 
   /*
-   * Put the grid in the order the settings ask for - and, crucially, do
-   * nothing at all when it is already in that order. Re-appending every tile
-   * on every scan forced a full relayout of the grid each time, even with
-   * sorting switched off.
+   * Sort with the CSS order property and leave the elements where they are.
+   * Tesco's React keeps track of where it put them, and moving them makes its
+   * own sorting and filtering come out scrambled. Undoing it is removing the
+   * property.
    */
   function applySort(products) {
-    var grid = gridOf(products);
+    var grid = settings.sort ? gridOf(products) : null;
+    // The order property does nothing in any other layout.
+    if (grid && !/grid|flex/.test(getComputedStyle(grid).display)) grid = null;
+    if (sortedGrid && sortedGrid !== grid) restoreOrder();
     if (!grid) return;
+    sortedGrid = grid;
 
-    if (!gridOrder.has(grid)) {
-      gridOrder.set(grid, Array.prototype.slice.call(grid.children));
-    }
+    // Ranked by value, then shown-but-not-compared, then no unit price. The
+    // unit price alone would put a 1p wipe above every toilet roll.
+    var tier = function (p) { return p.rank ? 0 : (p.unit ? 1 : 2); };
+    var wanted = products
+      .filter(function (p) { return p.tileEl.parentElement === grid; })
+      .sort(function (a, b) { return tier(a) - tier(b) || (a.rank || 0) - (b.rank || 0); })
+      .map(function (p) { return p.tileEl; });
 
-    var inGrid = products.filter(function (p) { return p.tileEl && p.tileEl.parentElement === grid; });
-    var tiles = new Set(inGrid.map(function (p) { return p.tileEl; }));
+    // Anything that is not a product tile keeps its place. All negative, so
+    // tiles that load later stay at the end until they are read.
+    var children = Array.from(grid.children);
+    var tiles = new Set(wanted);
+    var next = 0, moved = false;
+    children.map(function (el) { return tiles.has(el) ? wanted[next++] : el; })
+      .forEach(function (el, i) {
+        var order = String(i - children.length);
+        if (el.style.order === order) return;
+        el.style.order = order;
+        moved = true;
+      });
+    if (moved) stats.sorts++;
+  }
 
-    var wanted;
-    if (settings.sort) {
-      var ranked = inGrid.filter(function (p) { return p.unit; })
-        .sort(function (a, b) { return a.unit.value - b.unit.value; });
-      var unranked = inGrid.filter(function (p) { return !p.unit; });
-      wanted = ranked.concat(unranked).map(function (p) { return p.tileEl; });
-    } else {
-      wanted = gridOrder.get(grid).filter(function (el) { return tiles.has(el); });
-    }
-
-    // Keep anything that is not a product tile where it already is.
-    var children = Array.prototype.slice.call(grid.children);
-    var target = children.slice();
-    var next = 0;
-    for (var i = 0; i < target.length; i++) {
-      if (tiles.has(target[i]) && next < wanted.length) target[i] = wanted[next++];
-    }
-
-    var same = true;
-    for (var j = 0; j < target.length; j++) {
-      if (target[j] !== children[j]) { same = false; break; }
-    }
-    if (same) return;
-
-    stats.sorts++;
-    var frag = document.createDocumentFragment();
-    for (var k = 0; k < target.length; k++) frag.appendChild(target[k]);
-    grid.appendChild(frag);
+  function restoreOrder() {
+    if (!sortedGrid) return;
+    Array.from(sortedGrid.children).forEach(function (el) {
+      el.style.removeProperty('order');
+      if (!el.getAttribute('style')) el.removeAttribute('style');
+    });
+    sortedGrid = null;
   }
 
   // ------------------------------------------------------------- panel ----
@@ -474,10 +544,12 @@
     if (panel && panel.isConnected) return panel;
     panel = document.createElement('div');
     panel.className = 'tbv-panel';
+    panel.setAttribute('role', 'region');
+    panel.setAttribute('aria-label', 'Best value');
     panel.innerHTML = [
       '<div class="tbv-panel-head">',
       '  <span class="tbv-panel-title">Best value</span>',
-      '  <button class="tbv-collapse" title="Collapse">&minus;</button>',
+      '  <button class="tbv-collapse" type="button" aria-label="Show the best value panel" aria-expanded="true">&minus;</button>',
       '</div>',
       '<div class="tbv-panel-body">',
       '  <label class="tbv-row"><span>Compare by</span>',
@@ -491,30 +563,35 @@
       '  <label class="tbv-row tbv-check"><input type="checkbox" class="tbv-sort"><span>Sort page by best value</span></label>',
       '  <label class="tbv-row"><span>Highlight top</span><input type="number" class="tbv-top" min="1" max="20" step="1"></label>',
       '  <div class="tbv-status"></div>',
-      '  <button class="tbv-rescan">Rescan page</button>',
+      '  <button type="button" class="tbv-rescan">Rescan page</button>',
       '</div>'
     ].join('');
     document.body.appendChild(panel);
 
+    function onChange(cls, key, read) {
+      panel.querySelector(cls).addEventListener('change', function () {
+        saveSetting(key, read(this));
+        scan(true);
+      });
+    }
     panel.querySelector('.tbv-collapse').addEventListener('click', function () {
-      panel.classList.toggle('tbv-collapsed');
-      this.textContent = panel.classList.contains('tbv-collapsed') ? '+' : '−';
+      saveSetting('collapsed', !settings.collapsed);
+      syncCollapsed();
     });
-    panel.querySelector('.tbv-basis').addEventListener('change', function () {
-      settings.basis = this.value; saveSettings(); scan(true);
-    });
-    panel.querySelector('.tbv-clubcard').addEventListener('change', function () {
-      settings.clubcard = this.checked; saveSettings(); scan(true);
-    });
-    panel.querySelector('.tbv-sort').addEventListener('change', function () {
-      settings.sort = this.checked; saveSettings(); scan(true);
-    });
-    panel.querySelector('.tbv-top').addEventListener('change', function () {
-      settings.highlightTop = Math.max(1, parseInt(this.value, 10) || 3); saveSettings(); scan(true);
-    });
+    onChange('.tbv-basis', 'basis', function (el) { return el.value; });
+    onChange('.tbv-clubcard', 'clubcard', function (el) { return el.checked; });
+    onChange('.tbv-sort', 'sort', function (el) { return el.checked; });
+    onChange('.tbv-top', 'highlightTop', function (el) { return S.clampTop(el.value); });
     panel.querySelector('.tbv-rescan').addEventListener('click', function () { scan(true); });
 
     return panel;
+  }
+
+  function syncCollapsed() {
+    var button = panel.querySelector('.tbv-collapse');
+    panel.classList.toggle('tbv-collapsed', settings.collapsed);
+    button.textContent = settings.collapsed ? '+' : '−';
+    button.setAttribute('aria-expanded', String(!settings.collapsed));
   }
 
   var BASIS_LABEL = { count: 'per item', mass: 'per kg', volume: 'per litre' };
@@ -525,20 +602,24 @@
     p.querySelector('.tbv-clubcard').checked = !!settings.clubcard;
     p.querySelector('.tbv-sort').checked = !!settings.sort;
     p.querySelector('.tbv-top').value = settings.highlightTop;
+    syncCollapsed();
 
-    var comparable = products.filter(function (x) { return x.unit; }).length;
-    var skipped = products.length - comparable;
-    var lines = [];
+    var comparable = products.filter(function (x) { return x.rank; }).length;
+    var skipped = products.filter(function (x) { return !x.unit; }).length;
+    var status = p.querySelector('.tbv-status');
+    status.replaceChildren();
     if (basis) {
-      var unitName = T.dominantLabel(products);
-      lines.push('<strong>' + comparable + '</strong> compared ' +
-                 (settings.basis === 'auto' ? 'by ' + (unitName ? 'per ' + unitName : BASIS_LABEL[basis]) +
-                  ' <em>(auto)</em>' : BASIS_LABEL[basis]));
+      var count = document.createElement('strong');
+      count.textContent = comparable;
+      var unitName = settings.basis === 'auto' && T.dominantLabel(products);
+      status.append(count, ' compared ' + (unitName ? 'per ' + unitName : BASIS_LABEL[basis]) +
+        (settings.basis === 'auto' ? ' (auto)' : ''));
     } else {
-      lines.push('Nothing comparable on this page');
+      status.append('Nothing comparable on this page');
     }
-    if (skipped) lines.push('<span class="tbv-muted">' + skipped + ' without size info</span>');
-    p.querySelector('.tbv-status').innerHTML = lines.join('<br>');
+    if (skipped) {
+      status.append(document.createElement('br'), span('tbv-muted', skipped + ' without size info'));
+    }
   }
 
   // --------------------------------------------------------------- scan ---
@@ -546,9 +627,9 @@
   /*
    * Has anything we care about changed since the last pass? Tesco's app
    * mutates constantly - lazy images, hover state, carousels - and almost
-   * none of it affects a price. Comparing the product ids and the amount of
-   * text in each tile (excluding our own badge) is far cheaper than
-   * re-extracting and repainting 30 tiles.
+   * none of it affects a price. Comparing the product ids and the text of each
+   * tile is far cheaper than re-extracting and repainting 30 tiles. The text
+   * itself, not its length: £1.50 becoming £1.25 is the case that matters.
    */
   function unchangedSince(tiles) {
     if (tiles.length !== lastProducts.length) return false;
@@ -556,7 +637,7 @@
       var rec = tileSig.get(tiles[i].el);
       if (!rec || rec.id !== tiles[i].id) return false;
       if (!rec.badge || !rec.badge.isConnected) return false;
-      if (rec.len !== tiles[i].el.textContent.length) return false;
+      if (rec.text !== tiles[i].el.textContent) return false;
     }
     return true;
   }
@@ -566,18 +647,35 @@
       var cached = badgeCache.get(tiles[i].el);
       tileSig.set(tiles[i].el, {
         id: tiles[i].id,
-        len: tiles[i].el.textContent.length,
+        text: tiles[i].el.textContent,
         badge: cached ? cached.node : null
       });
     }
   }
 
-  function scan(force) {
-    if (!settings.enabled || onExcludedPage()) {
+  // Our own DOM writes, hidden from the observer so they never wake us up.
+  function write(fn) {
+    writing = true;
+    try { fn(); } finally {
+      writing = false;
+      if (observer) observer.takeRecords();
+    }
+  }
+
+  // Leave the page as Tesco drew it, in Tesco's order.
+  function tearDown() {
+    if (!active) return;
+    active = false;
+    write(function () {
+      restoreOrder();
       clearBadges();
       if (panel) { panel.remove(); panel = null; }
-      return;
-    }
+    });
+    lastProducts = [];
+  }
+
+  function scan(force) {
+    if (!settings.enabled || onExcludedPage()) return tearDown();
     var t0 = (performance && performance.now) ? performance.now() : Date.now();
 
     var tiles = findTiles();
@@ -586,11 +684,8 @@
       return;
     }
 
-    if (!tiles.length) {
-      clearBadges();
-      if (panel) { panel.remove(); panel = null; }
-      return;
-    }
+    if (!tiles.length) return tearDown();
+    active = true;
 
     var products = tiles.map(function (t) {
       var raw = extract(t.el);
@@ -628,21 +723,14 @@
       products.forEach(function (p) { p.unit = null; p.rank = null; p.pctWorse = null; });
     }
 
-    writing = true;
-    try {
+    write(function () {
       paint(products);
       applySort(inGrid);
       syncPanel(inGrid, basis);
       recordSignatures(tiles);
-    } finally {
-      writing = false;
-      // Drop the records our own writes just queued, so the observer does not
-      // wake us up again for work we did ourselves.
-      if (observer) observer.takeRecords();
-    }
+    });
 
     lastProducts = products;
-    lastBasis = basis;
 
     var dt = ((performance && performance.now) ? performance.now() : Date.now()) - t0;
     stats.scans++;
@@ -669,17 +757,23 @@
     }
   }
 
+  /*
+   * A scan already on its way is left to run, not pushed back: a page that
+   * never stops mutating would otherwise put it off forever.
+   */
   function scheduleScan(delay) {
-    clearTimeout(rescanTimer);
-    rescanTimer = setTimeout(scan, delay === undefined ? 350 : delay);
+    if (rescanTimer) return;
+    rescanTimer = setTimeout(function () {
+      rescanTimer = null;
+      scan(false);
+    }, delay === undefined ? 350 : delay);
   }
 
   // ------------------------------------------------------------ lifecycle -
 
   function isOurNode(n) {
-    if (!n || n.nodeType !== 1) return false;
-    if (n.classList && (n.classList.contains('tbv-badge') || n.classList.contains('tbv-panel'))) return true;
-    return !!(n.closest && n.closest('.tbv-badge, .tbv-panel'));
+    var el = n && (n.nodeType === 1 ? n : n.parentElement);
+    return !!(el && el.closest('.tbv-badge, .tbv-panel'));
   }
 
   function causedByUs(record) {
@@ -705,33 +799,30 @@
         return;
       }
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    // characterData: React updates a price by rewriting its text node in place.
+    observer.observe(document.body, { childList: true, characterData: true, subtree: true });
 
     var lastUrl = location.href;
     setInterval(function () {
       if (location.href !== lastUrl) {
         lastUrl = location.href;
-        gridOrder = new WeakMap();
+        clearTimeout(rescanTimer);
+        rescanTimer = null;
         scheduleScan(600);
       }
     }, 500);
 
-    try {
-      chrome.runtime.onMessage.addListener(function (msg) {
-        if (msg && msg.type === 'tbv-settings') {
-          Object.assign(settings, msg.settings || {});
-          scan(true);
-        }
-      });
-      chrome.storage.onChanged.addListener(function (changes, area) {
-        if (area !== 'sync') return;
-        var changed = false;
-        Object.keys(changes).forEach(function (k) {
-          if (k in settings) { settings[k] = changes[k].newValue; changed = true; }
-        });
-        if (changed) scan(true);
-      });
-    } catch (e) {}
+    if (!syncStorage()) return;
+    chrome.storage.onChanged.addListener(function (changes, area) {
+      if (area !== 'sync') return;
+      var next = Object.assign({}, settings);
+      Object.keys(changes).forEach(function (k) { next[k] = changes[k].newValue; });
+      next = S.clean(next);
+      // Skips the echo of a change made in this tab's own panel.
+      if (JSON.stringify(next) === JSON.stringify(settings)) return;
+      settings = next;
+      scan(true);
+    });
   }
 
   loadSettings(function () {
@@ -743,7 +834,8 @@
     }
   });
 
-  // Handy when tuning against a real page: TBV_DEBUG() in the console.
+  // Handy when tuning against a real page: TBV_DEBUG() in the console, with the
+  // extension selected as the JavaScript context.
   globalThis.TBV_DEBUG = function () {
     settings.debug = true;
     scan(true);

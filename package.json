@@ -1,15 +1,19 @@
 {
   "name": "tesco-best-value",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
-  "description": "Browser extension that highlights the best value products on Tesco by real price per kg/litre/tablet.",
+  "description": "Browser extension that shows the real price per kg, litre, tablet or sheet on Tesco.",
   "scripts": {
-    "test": "node --test test/parse.test.js test/dom.test.js test/fixtures.test.js",
-    "zip": "rm -f tesco-best-value.zip && zip -r tesco-best-value.zip manifest.json src icons README.md",
-    "check": "node tools/check-page.js"
+    "test": "node --test test/*.test.js",
+    "e2e": "node scripts/e2e.mjs",
+    "check": "node tools/check-page.js",
+    "package": "node scripts/package.mjs",
+    "shots": "node scripts/shots.mjs",
+    "store:assets": "node scripts/store-assets.mjs"
   },
   "devDependencies": {
-    "jsdom": "^26.0.0",
-    "playwright": "^1.63.0"
-  }
+    "jsdom": "^31.3.0",
+    "playwright": "1.63.0"
+  },
+  "license": "MIT"
 }

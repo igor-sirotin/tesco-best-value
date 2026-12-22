@@ -19,7 +19,7 @@ if (!file) {
   process.exit(2);
 }
 
-const SRC = ['parse.js', 'content.js'].map((f) =>
+const SRC = ['settings.js', 'parse.js', 'content.js'].map((f) =>
   fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'));
 
 const pad = (s, n) => String(s === null || s === undefined ? '-' : s).padEnd(n).slice(0, n);
