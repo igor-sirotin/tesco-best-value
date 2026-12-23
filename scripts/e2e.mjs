@@ -3,7 +3,7 @@
 // chrome.storage, and the popup talking to an open tab. No network needed.
 // Usage: npm run e2e
 import assert from 'node:assert/strict';
-import { launch, POPUP, SEARCH, DISHWASHER } from './browser.mjs';
+import { launch, POPUP, SEARCH, DISHWASHER, HEART } from './browser.mjs';
 
 const ctx = await launch();
 const page = await ctx.newPage();
@@ -63,6 +63,28 @@ await scenario('the panel saves only what changed, and stays collapsed', async (
   await page.reload();
   await settle(DISHWASHER.length);
   assert.equal(await page.locator('.tbv-panel-body').isVisible(), false);
+});
+
+await scenario('leaves room for the favourite button, also when it comes late', async () => {
+  // Per tile: free space right of the badge, and whether it touches the button.
+  const measure = () => page.evaluate(() => [...document.querySelectorAll('#list-content > li')].map((li) => {
+    const box = (sel) => li.querySelector(sel)?.getBoundingClientRect();
+    const [badge, heart, card] = [box('.tbv-badge'), box('.heart'), box('.card')];
+    return { gap: Math.round(card.right - badge.right), clear: !heart || badge.right <= heart.left || badge.top >= heart.bottom };
+  }));
+  await page.goto(`${SEARCH}dishwasher%20tablets`);
+  await settle(DISHWASHER.length);
+  const plain = await measure();
+  await page.evaluate((html) => document.querySelectorAll('.card').forEach((c) => c.insertAdjacentHTML('beforeend', html)), HEART);
+  await page.waitForTimeout(900);
+  const late = await measure();
+  await page.goto(`${SEARCH}dishwasher%20tablets&signed-in`);
+  await settle(DISHWASHER.length);
+  const early = await measure();
+  assert.ok(plain.every((t) => t.gap === plain[0].gap && t.gap < 25), 'full width without the button');
+  assert.ok(late.every((t) => t.clear), 'clear of a late button');
+  assert.ok(early.every((t) => t.clear), 'clear of the button');
+  assert.deepEqual(late, early);
 });
 
 await scenario('starts on the homepage, and works once a search opens without a page load', async () => {

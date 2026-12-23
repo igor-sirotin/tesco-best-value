@@ -4,6 +4,7 @@
 
 - Nothing appeared when you started from the Tesco homepage: a search there opens the results without
   loading a page, so the extension never started. It now loads on the homepage too, and waits there.
+- The badge covered part of the favourite button that Tesco shows when you are signed in.
 
 ## 1.2.0
 

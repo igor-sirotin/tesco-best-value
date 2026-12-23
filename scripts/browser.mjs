@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 export const root = path.resolve(import.meta.dirname, '..');
-export const { listing, DISHWASHER, PAPER } = createRequire(import.meta.url)('../test/listing.js');
+export const { listing, HEART, DISHWASHER, PAPER } = createRequire(import.meta.url)('../test/listing.js');
 
 // Chrome derives unpacked extension IDs from the directory path.
 const id = [...createHash('sha256').update(root).digest('hex').slice(0, 32)]
@@ -23,10 +23,12 @@ export async function launch(options = {}) {
     ...options,
   });
   await ctx.route('https://www.tesco.com/**', (route) => {
-    const paper = new URL(route.request().url()).searchParams.get('query') === 'toilet roll';
+    const params = new URL(route.request().url()).searchParams;
+    const paper = params.get('query') === 'toilet roll';
+    const signedIn = (rows) => rows.map((r) => ({ ...r, heart: params.has('signed-in') }));
     return route.fulfill({
       contentType: 'text/html',
-      body: paper ? listing(PAPER, 'Results for “toilet roll”') : listing(DISHWASHER, 'Results for “dishwasher tablets”'),
+      body: paper ? listing(signedIn(PAPER), 'Results for “toilet roll”') : listing(signedIn(DISHWASHER), 'Results for “dishwasher tablets”'),
     });
   });
   return ctx;

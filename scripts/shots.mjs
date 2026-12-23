@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Screenshots (2x) of the popup in light and dark, and of a listing page:
-//   <out-dir>/{popup-light,popup-dark,listing}.png
+//   <out-dir>/{popup-light,popup-dark,listing,signed-in}.png
 // With --store it writes docs/popup.png and docs/listing.png, used by store:assets.
 // Usage: npm run shots -- <out-dir> | npm run shots -- --store
 import { mkdirSync } from 'node:fs';
@@ -18,6 +18,11 @@ for (const colorScheme of store ? ['light'] : ['light', 'dark']) {
     await page.goto(`${SEARCH}dishwasher%20tablets`);
     await page.waitForSelector('.tbv-badge-best');
     await page.screenshot({ path: path.join(dir, 'listing.png') });
+    if (!store) {
+      await page.goto(`${SEARCH}dishwasher%20tablets&signed-in`);
+      await page.waitForSelector('.tbv-badge-best');
+      await page.screenshot({ path: path.join(dir, 'signed-in.png') });
+    }
   }
   await page.setViewportSize({ width: 340, height: 300 });
   await page.goto(POPUP);

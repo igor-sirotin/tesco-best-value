@@ -458,7 +458,7 @@
         if (node.parentElement !== card || card.firstChild !== node) {
           card.insertBefore(node, card.firstChild);
         }
-        badgeCache.set(tile, { key: key, node: node });
+        badgeCache.set(tile, { key: key, node: node, room: cached && cached.node === node ? cached.room : 0 });
       }
 
       if (!tile.hasAttribute(STATE_ATTR)) {
@@ -472,6 +472,38 @@
         if (c !== want && card.classList.contains(c)) card.classList.remove(c);
       });
       if (want && !card.classList.contains(want)) card.classList.add(want);
+    });
+  }
+
+  /*
+   * Signed in, Tesco lays a favourite button over the top right corner of the
+   * card. Whatever small control is there, the badge ends before it. Found by
+   * where it is, because its name and classes are not ours to rely on.
+   * All reads come first, then all writes, so the page is laid out once.
+   */
+  function leaveRoom(products) {
+    var rooms = [];
+    products.forEach(function (p) {
+      var cached = badgeCache.get(p.tileEl);
+      if (!cached || !cached.node.isConnected) return;
+      var badge = cached.node.getBoundingClientRect();
+      if (!badge.width) return;
+      var old = cached.room || 0;
+      var right = badge.right + old;             // where it ends with no room left
+      var middle = (badge.left + right) / 2;
+      var room = 0;
+      p.tileEl.querySelectorAll('button, [role="button"], svg').forEach(function (el) {
+        var r = el.getBoundingClientRect();
+        if (!r.width || r.width > 64 || r.height > 64) return;
+        if (r.bottom <= badge.top || r.top >= badge.bottom) return;
+        if (r.left < middle || r.left >= right) return;
+        room = Math.max(room, Math.ceil(right - r.left) + 6);
+      });
+      if (room !== old) rooms.push([cached, room]);
+    });
+    rooms.forEach(function (x) {
+      x[0].room = x[1];
+      x[0].node.style.setProperty('--tbv-room', x[1] + 'px');
     });
   }
 
@@ -646,8 +678,14 @@
       if (!rec || rec.id !== tiles[i].id) return false;
       if (!rec.badge || !rec.badge.isConnected) return false;
       if (rec.text !== tiles[i].el.textContent) return false;
+      if (rec.controls !== controlsIn(tiles[i].el)) return false;
     }
     return true;
+  }
+
+  // The favourite button has no text, and can arrive after the first pass.
+  function controlsIn(tile) {
+    return tile.getElementsByTagName('button').length + tile.getElementsByTagName('svg').length;
   }
 
   function recordSignatures(tiles) {
@@ -656,6 +694,7 @@
       tileSig.set(tiles[i].el, {
         id: tiles[i].id,
         text: tiles[i].el.textContent,
+        controls: controlsIn(tiles[i].el),
         badge: cached ? cached.node : null
       });
     }
@@ -733,6 +772,7 @@
 
     write(function () {
       paint(products);
+      leaveRoom(products);
       applySort(inGrid);
       syncPanel(inGrid, basis);
       recordSignatures(tiles);
