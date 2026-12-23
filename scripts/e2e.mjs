@@ -65,6 +65,16 @@ await scenario('the panel saves only what changed, and stays collapsed', async (
   assert.equal(await page.locator('.tbv-panel-body').isVisible(), false);
 });
 
+await scenario('starts on the homepage, and works once a search opens without a page load', async () => {
+  await page.goto('https://www.tesco.com/');
+  await page.waitForTimeout(900);
+  assert.equal(await page.locator('.tbv-badge, .tbv-panel').count(), 0, 'nothing on the homepage');
+  await page.evaluate(() => history.pushState({}, '', '/shop/en-GB/search?query=dishwasher+tablets'));
+  await settle(DISHWASHER.length);
+  await page.evaluate(() => history.pushState({}, '', '/'));
+  await settle(0);
+});
+
 await scenario('basket, orders, checkout and sign-in stay untouched', async () => {
   for (const p of ['shop/en-GB/trolley', 'shop/en-GB/orders', 'shop/en-GB/checkout/delivery', 'account/auth/en-GB/login']) {
     await page.goto(`https://www.tesco.com/${p}`);

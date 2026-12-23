@@ -65,8 +65,11 @@ Tesco moved its shop from `/groceries/` to `/shop/`. Live searches also showed:
 
 The extension never touches your basket or the checkout.
 
-* The manifest limits it to `/shop/` and `/groceries/`, so it does not load on
-  account or sign-in pages, and excludes the checkout.
+* The manifest limits it to the homepage, `/shop/` and `/groceries/`, so it does
+  not load on account or sign-in pages, and excludes the checkout.
+* On the homepage it does nothing but wait. It has to be there: searching from
+  the homepage opens the results without a page load, and Chrome adds content
+  scripts only when a page loads. 1.2.0 left it out and never started.
 * The basket, trolley, orders, checkout and account paths are checked at runtime: everything is
   removed there and nothing is read. They are not excluded in the manifest,
   because then badges would be missing after going from the basket back to a

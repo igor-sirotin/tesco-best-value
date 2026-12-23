@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Best Value for Tesco",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Shows the real price per kg, litre, tablet or sheet on Tesco, with Clubcard and multibuy offers included, and marks the best value.",
   "icons": {
     "16": "icons/icon16.png",
@@ -23,6 +23,8 @@
   "content_scripts": [
     {
       "matches": [
+        "https://www.tesco.com/",
+        "https://www.tesco.com/?*",
         "https://www.tesco.com/shop/*",
         "https://www.tesco.com/groceries/*"
       ],

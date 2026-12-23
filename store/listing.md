@@ -53,7 +53,7 @@ Show and compare unit prices of the products listed on tesco.com, with offers in
 
 **Permission justifications:**
 - `storage`: Saves the user's settings: comparison unit, whether offers count, sorting, number of highlighted products, panel state, on/off.
-- Host permission (content script on `https://www.tesco.com/shop/*` and `https://www.tesco.com/groceries/*`): Reads product names, prices and offers on listing pages and adds the badges and the panel.
+- Host permission (content script on the `https://www.tesco.com/` homepage, `https://www.tesco.com/shop/*` and `https://www.tesco.com/groceries/*`): Reads product names, prices and offers on listing pages and adds the badges and the panel. On the homepage it only waits: a search from there opens the results without loading a new page.
 
 **Remote code:** No, I am not using remote code.
 

@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.2.0 (unreleased)
+## 1.2.1
+
+- Nothing appeared when you started from the Tesco homepage: a search there opens the results without
+  loading a page, so the extension never started. It now loads on the homepage too, and waits there.
+
+## 1.2.0
 
 First public release, renamed from "Tesco Best Value" to "Best Value for Tesco".
 

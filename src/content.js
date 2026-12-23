@@ -49,8 +49,16 @@
 
   var CAROUSEL_SEL = '[id*="carousel" i], [data-testid*="carousel" i], [aria-roledescription="carousel" i]';
 
+  /*
+   * The homepage is in the manifest only because a search from it opens the
+   * results without loading a page, which is too late for Chrome to add us.
+   * There, wait for the shop.
+   */
+  var SHOP_PATH_RE = /^\/(shop|groceries)\//;
+
   function onExcludedPage() {
-    try { return EXCLUDED_PATH_RE.test(location.pathname); } catch (e) { return false; }
+    return EXCLUDED_PATH_RE.test(location.pathname) ||
+      (!isDemo && !SHOP_PATH_RE.test(location.pathname));
   }
 
   // Cheap always-on counters so a slow page can be diagnosed in the console
