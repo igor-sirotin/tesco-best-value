@@ -4,7 +4,11 @@
  * Titles, prices and offer strings below are verbatim from live pages; the
  * hashed class names are left out, because the extension must not need them.
  */
-function tile({ id, title, price, unit, offers = [] }) {
+// Over the corner of the card when signed in. The position is measured from a
+// screenshot; the markup is a stand-in.
+const HEART = '<button type="button" class="heart" aria-label="Favourite"><svg viewBox="0 0 24 24"><path d="M12 20 4 12a5 5 0 0 1 8-6 5 5 0 0 1 8 6z"/></svg></button>';
+
+function tile({ id, title, price, unit, offers = [], heart = false }) {
   const href = `https://www.tesco.com/shop/en-GB/products/${id}`;
   const offer = ({ text, unit: per }) => `
     <div class="online-components-product-tile-clubcard-promotion__wrapper">
@@ -17,7 +21,7 @@ function tile({ id, title, price, unit, offers = [] }) {
       </a>
     </div>`;
   return `
-  <li data-testid="${id}" data-auto-available="true"><div class="cell"><div class="card">
+  <li data-testid="${id}" data-auto-available="true"><div class="cell"><div class="card">${heart ? HEART : ''}
     <div class="head"><h2 class="ddsweb-heading"><a class="ddsweb-link" href="${href}">${title}</a></h2></div>
     <div class="image"><a href="${href}" aria-hidden="true" tabindex="-1"><img alt=""></a></div>
     <div class="rating" data-testid="star-rating"><p aria-hidden="true"><span>5 (23)</span></p></div>
@@ -36,7 +40,9 @@ const STYLE = `
   ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); border-left: 1px solid #e5e5e5; border-top: 1px solid #e5e5e5; }
   li { border-right: 1px solid #e5e5e5; border-bottom: 1px solid #e5e5e5; }
   .cell, .card { height: 100%; box-sizing: border-box; }
-  .card { background: #fff; padding: 12px; display: flex; flex-direction: column; }
+  .heart { position: absolute; top: 12px; right: 12px; width: 24px; height: 24px; padding: 0; border: 0; background: none; }
+  .heart svg { display: block; fill: #fff; stroke: #00539f; stroke-width: 2; }
+  .card { position: relative; background: #fff; padding: 12px; display: flex; flex-direction: column; }
   h2 { font-size: 16px; line-height: 1.3; margin: 8px 0; } h2 a { color: #00539f; text-decoration: none; }
   .image, .rating, .shelf { display: none; }
   .offers a { display: block; color: #333; text-decoration: none; margin-top: 8px; }
@@ -72,4 +78,4 @@ const PAPER = [
   { title: 'Tesco Luxury Soft Flushable Moist Toilet Tissues - Coconut Oil 60 Pack', price: '£0.80', unit: '£1.33/100sht' }
 ];
 
-module.exports = { listing, tile, DISHWASHER, PAPER };
+module.exports = { listing, tile, HEART, DISHWASHER, PAPER };
