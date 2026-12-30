@@ -81,4 +81,4 @@ Privacy policy: [igorsirotin.dev/projects/tesco-best-value/privacy](https://igor
 
 ## License
 
-MIT. The fonts are under the SIL Open Font License 1.1.
+MIT. The fonts are under the SIL Open Font License 1.1, see [`src/fonts`](src/fonts).
